@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import http from 'node:http';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,15 +9,15 @@ import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
 import { parseLine, matchList, search } from '../src/catalog.js';
 import { isPublic, fetchLink } from '../src/photos.js';
-import { pickPhotos } from '../src/wiki.js';
+import { pickPhotos, photoUrl } from '../src/wiki.js';
 
-const png = (n) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(40, n)]);
+const png = (n) => sharp({ create: { width: 40, height: 20, channels: 3, background: { r: n, g: 0, b: 0 } } }).png().toBuffer();
 
 async function boot(t, opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'sinners-'));
   const fetched = [];
   const app = await createApp({ dir, secure: false, admin: { name: 'Boss', password: 'motdepasse' }, photos: {
-    allowPrivate: true, source: async (u) => { fetched.push(u); return png(fetched.length); }, live: async () => ({ front: null, rear: null }), ...opts } });
+    allowPrivate: true, source: async (u) => { fetched.push(u); return png(fetched.length * 9); }, live: async () => ({ front: null, rear: null }), ...opts } });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   t.after(() => { app.close(); app.db.close(); });
   const base = `http://127.0.0.1:${app.server.address().port}`;
@@ -119,9 +120,9 @@ test('photos : une seule fois par adresse, repli, remplacement manuel', async (t
   assert.ok(a.front && a.rear && a.front === b.front);
   assert.deepEqual([mod.front, mod.rear, mod.photos], [null, null, 'done']);
   assert.equal((await admin('GET', `/photos/${a.front}`)).status, 200);
-  assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/front`, png(99))).status, 200);
+  assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/front`, await png(99))).status, 200);
   assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/rear`, Buffer.from('<svg onload=alert(1)></svg>....'))).status, 400);
-  const site = http.createServer((q, r) => { if (q.url === '/r') { r.writeHead(302, { location: '/i.png' }); r.end(); } else r.end(png(77)); });
+  const site = http.createServer(async (q, r) => { if (q.url === '/r') { r.writeHead(302, { location: '/i.png' }); r.end(); } else r.end(await png(77)); });
   await new Promise((r) => site.listen(0, '127.0.0.1', r)); t.after(() => site.close());
   assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/rear`, { url: `http://127.0.0.1:${site.address().port}/r` })).status, 200);
   const m = (await list()).find((v) => v.id === mod.id);
@@ -131,7 +132,7 @@ test('photos : une seule fois par adresse, repli, remplacement manuel', async (t
 test('photos : panne passagère réessayée, photo disparue remplacée par celle de FiveM', async (t) => {
   let down = true;
   const { app, admin, list } = await boot(t, { source: async (u) => {
-    if (u.includes('wikia')) throw Object.assign(new Error('photo 404'), { gone: true });
+    if (u.includes('gta.wiki')) throw Object.assign(new Error('photo 404'), { gone: true });
     if (down) throw new Error('réseau');
     return png(5);
   } });
@@ -156,7 +157,7 @@ test('liste collée et recherche', () => {
 });
 
 test('wiki : la bonne voiture et la bonne vue', () => {
-  const p = pickPhotos(['File:Manchez-GTAO-front.png', 'File:Sanchez-GTAV-RearQuarter.png', 'File:Sanchez-GTAIV-front.png', 'File:Sanchez-GTAV-front-Atomic.png', 'File:Sanchez-GTAV-FrontQuarter.png', 'File:Sanchez-GTAV-FrontBumpers-Stock.png'], 'Sanchez');
-  assert.deepEqual([p.front[0], p.rear[0]], ['File:Sanchez-GTAV-FrontQuarter.png', 'File:Sanchez-GTAV-RearQuarter.png']);
-  assert.ok(!p.front.includes('File:Manchez-GTAO-front.png'));
+  const p = pickPhotos(['Manchez-GTAO-front.png', 'Sanchez-GTAV-RearQuarter.png', 'Sanchez-GTAIV-front.png', 'Sanchez-GTAV-front-Atomic.png', 'Sanchez-GTAV-FrontQuarter.png', 'Sanchez-GTAV-FrontBumpers-Stock.png'], 'Sanchez');
+  assert.deepEqual([p.front, p.rear], ['Sanchez-GTAV-FrontQuarter.png', 'Sanchez-GTAV-RearQuarter.png']);
+  assert.equal(photoUrl('FrontQuarter de l’été.png').includes(' '), false);
 });
