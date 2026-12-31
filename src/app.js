@@ -177,7 +177,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return {};
   });
 
-  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, super, active FROM users ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
+  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, super, active FROM users WHERE deleted = 0 ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
   on('POST', '/api/users', 'admin', async ({ body, me }) => {
     const name = account(body.name), r = role(body.role);
     need(r === 'pm' || me.super, ONLY_SUPER, 403);
@@ -187,7 +187,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return {};
   });
   on('PATCH', '/api/users/:id', 'admin', async ({ params: [id], body, me }) => {
-    const get = () => { const x = one('SELECT * FROM users WHERE id = ?', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
+    const get = () => { const x = one('SELECT * FROM users WHERE id = ? AND deleted = 0', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
     // Vérifié avant et après le calcul du mot de passe : le rôle peut changer entre les deux.
     const allowed = (x) => {
       const boss = one('SELECT super FROM users WHERE id = ?', me.id)?.super;
@@ -206,6 +206,22 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
       if (!active) run("UPDATE vehicles SET status = 'todo', user_id = NULL, changed_at = ? WHERE user_id = ? AND status = 'reserved'", Date.now(), u.id);
     });
     if ((hash || body.active === false) && +id !== me.id) sess.dropUser(+id);
+    bump();
+    return {};
+  });
+  // Le compteur garde les livraisons : un compte qui en a, ou qui a un véhicule en cours, devient « Nom (supprimé) ».
+  on('DELETE', '/api/users/:id', 'admin', ({ params: [id], me }) => {
+    tx(() => {
+      const u = one('SELECT * FROM users WHERE id = ? AND deleted = 0', +id); need(u, 'Ce compte n’existe plus.', 404);
+      need(!u.super, 'Le compte du super admin ne peut pas être supprimé.', 403);
+      need(me.super || u.role === 'pm', ONLY_SUPER, 403);
+      need(!u.active, 'Désactive ce compte avant de le supprimer.', 409);
+      if (!one('SELECT 1 FROM deliveries WHERE user_id = ? UNION SELECT 1 FROM vehicles WHERE user_id = ?', u.id, u.id)) return run('DELETE FROM users WHERE id = ?', u.id);
+      let name = `${u.name} (supprimé)`;
+      for (let i = 2; one('SELECT 1 FROM users WHERE name = ?', name); i++) name = `${u.name} (supprimé ${i})`;
+      run("UPDATE users SET name = ?, hash = '', deleted = 1 WHERE id = ?", name, u.id);
+      sess.dropUser(u.id);
+    });
     bump();
     return {};
   });
