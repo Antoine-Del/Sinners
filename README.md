@@ -1,10 +1,11 @@
 # Sinners
 
-Liste des véhicules recherchés, partagée avec les PM qui les livrent. Une application Node sans dépendance, base SQLite, photos stockées à côté.
+Liste des véhicules recherchés, partagée avec les PM qui les livrent. Une application Node (seule dépendance : sharp, pour réduire les photos), base SQLite, photos stockées à côté.
 
 ## Lancer en local
 
 ```sh
+npm ci
 INSECURE_COOKIE=1 ADMIN_USER=Moi ADMIN_PASSWORD='au moins 8 caractères' node src/server.js
 ```
 
@@ -23,7 +24,7 @@ Le conteneur expose `/healthz` et tourne avec l'utilisateur `node`.
 
 ## Photos
 
-`data/catalog.json` contient les modèles GTA V et l'adresse de leurs vues avant et arrière (wiki GTA, puis documentation FiveM). Le site télécharge chaque adresse une seule fois. Un nom absent du catalogue est cherché en direct sur le wiki. En cas de panne, le site réessaie toutes les 20 minutes.
+`data/catalog.json` contient les modèles GTA V et l'adresse de leurs vues avant et arrière (gta.wiki, puis documentation FiveM ; le wiki Fandom refuse les serveurs). Le site télécharge chaque adresse une seule fois. Un nom absent du catalogue est cherché en direct sur le wiki. En cas de panne, le site réessaie toutes les 20 minutes.
 
 Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider le nouveau fichier.
 

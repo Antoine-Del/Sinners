@@ -6,8 +6,12 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
+import sharp from 'sharp';
 import { findOnWiki } from './wiki.js';
 import { model } from './catalog.js';
+
+// Serveur limité à 512 Mo : une image à la fois, sans cache.
+sharp.cache(false); sharp.concurrency(1);
 
 export const MAX_BYTES = 8 * 1024 * 1024;
 const UA = 'SinnersVehicules/1.0';
@@ -82,9 +86,13 @@ export function photoStore(db, dir, { onChange = () => {}, source = fetchSource,
   async function save(buf) {
     const ext = sniff(buf);
     if (!ext) throw new PhotoError('Ce n’est pas une image lisible (JPG, PNG, WebP, GIF ou AVIF).');
-    const file = `${createHash('sha256').update(buf).digest('hex').slice(0, 32)}.${ext}`;
+    // Toutes les photos sont réduites en WebP : environ dix fois plus légères sur téléphone.
+    let out;
+    try { out = await sharp(buf, { limitInputPixels: 50e6 }).rotate().resize({ width: 1000, height: 1000, fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer(); }
+    catch { throw new PhotoError('Cette image est illisible ou trop grande.'); }
+    const file = `${createHash('sha256').update(out).digest('hex').slice(0, 32)}.webp`;
     const path = join(root, file);
-    if (!existsSync(path)) { await writeFile(`${path}.tmp`, buf); await rename(`${path}.tmp`, path); }
+    if (!existsSync(path)) { await writeFile(`${path}.tmp`, out); await rename(`${path}.tmp`, path); }
     return file;
   }
 

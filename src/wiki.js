@@ -1,61 +1,25 @@
-// Recherche des photos avant/arrière sur le wiki GTA (API MediaWiki publique).
-const API = 'https://gta.fandom.com/api.php';
+// Photos avant/arrière du wiki GTA indépendant (gta.wiki).
+// On lit la page publique du véhicule : l'API est fermée aux robots par leur robots.txt.
+const SITE = 'https://gta.wiki';
 const UA = 'SinnersVehicules/1.0';
 
-async function api(params) {
-  const q = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...params });
-  const r = await fetch(API, { method: 'POST', body: q, headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`wiki ${r.status}`);
-  return r.json();
+/** Adresse de la photo en 800 px, à partir de son nom de fichier. */
+export const photoUrl = (file) => { const f = encodeURIComponent(file.replace(/ /g, '_')); return `${SITE}/images/thumb/${f}/800px-${f}`; };
+
+/** Fichiers réellement affichés sur la page d'un véhicule (liste vide si la page n'existe pas). */
+export async function pageFiles(title) {
+  const r = await fetch(`${SITE}/w/${encodeURIComponent(title.replace(/ /g, '_'))}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+  if (r.status === 404) { await r.body?.cancel(); return []; }
+  if (!r.ok) { await r.body?.cancel(); throw new Error(`wiki ${r.status}`); }
+  const html = await r.text();
+  const names = [...html.matchAll(/\/images\/(?:thumb\/)?([^"/?\s]+\.(?:png|jpe?g|webp))/gi)].map((m) => { try { return decodeURIComponent(m[1].replace(/&amp;/g, '&')).replace(/_/g, ' '); } catch { return ''; } });
+  return [...new Set(names)].filter((n) => n && !/^\d+px-/.test(n));
 }
-
-export const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
-
-/** titres demandés -> noms de fichiers présents sur la page (redirections suivies) */
-export async function wikiImages(titles) {
-  const out = new Map();
-  for (const part of chunks(titles, 40)) {
-    const alias = new Map(part.map((t) => [t, t]));
-    const found = new Map();
-    let cont = {};
-    do {
-      const j = await api({ titles: part.join('|'), prop: 'images', imlimit: 'max', redirects: '1', ...cont });
-      for (const list of [j.query?.normalized, j.query?.redirects]) {
-        for (const { from, to } of list || []) for (const [k, v] of alias) if (v === from) alias.set(k, to);
-      }
-      for (const p of j.query?.pages || []) {
-        const l = found.get(p.title) || [];
-        l.push(...(p.images || []).map((i) => i.title));
-        found.set(p.title, l);
-      }
-      cont = j.continue;
-    } while (cont);
-    for (const [k, v] of alias) out.set(k, found.get(v) || []);
-  }
-  return out;
-}
-
-/** fichiers -> adresses directes */
-export async function wikiUrls(files) {
-  const out = new Map();
-  for (const part of chunks([...new Set(files)], 50)) {
-    const j = await api({ titles: part.join('|'), prop: 'imageinfo', iiprop: 'url' });
-    const norm = new Map((j.query?.normalized || []).map((n) => [n.to, n.from]));
-    for (const p of j.query?.pages || []) {
-      const u = p.imageinfo?.[0]?.url;
-      if (u) { out.set(p.title, u); if (norm.has(p.title)) out.set(norm.get(p.title), u); }
-    }
-  }
-  return out;
-}
-
-export const scaled = (url, w = 800) => url.replace(/\/revision\/latest.*$/, `/revision/latest/scale-to-width-down/${w}`);
 
 const key = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 const FRONT = [/^frontquarter\d?$/, /^front(quarter)?view$/, /^front$/];
 const REAR = [/^rearquarter\d?$/, /^rear(quarter)?view$/, /^(rear|back)$/];
-
-const VIEW = /^File:(.+?)[- ](?:GTAV|GTAO)[a-z]*[- ](.+)\.(?:png|jpe?g|webp)$/i;
+const VIEW = /^(.+?)[- ](?:GTAV|GTAO)[a-z]*[- ](.+)\.(?:png|jpe?g|webp)$/i;
 
 /** Classe les vues avant et arrière d'une page, de la meilleure à la moins bonne. */
 export function pickPhotos(files, name, model = '') {
@@ -80,25 +44,17 @@ export function pickPhotos(files, name, model = '') {
     // Une page cite souvent d'autres modèles : le nom du fichier doit correspondre,
     // sauf si toutes les vues de la page montrent un seul et même véhicule.
     const one = new Set(hits.map((h) => h.file)).size === 1;
-    return hits.filter((h) => h.ok || one).sort((a, b) => b.s - a.s).slice(0, 5).map((h) => h.f);
+    return hits.filter((h) => h.ok || one).sort((a, b) => b.s - a.s).map((h) => h.f);
   };
-  return { front: rank(FRONT), rear: rank(REAR) };
+  return { front: rank(FRONT)[0] || null, rear: rank(REAR)[0] || null };
 }
 
-/** Première photo réellement en ligne (le wiki cite des fichiers jamais envoyés). */
-export const firstOnline = (files, urls) => { const f = files.find((x) => urls.has(x)); return f ? scaled(urls.get(f)) : null; };
-
-/** Recherche en direct pour un nom absent du catalogue. */
-export async function findOnWiki(name) {
-  const titles = [name, `${name} (HD Universe)`, `${name} (car)`].filter((t) => !/[|#<>[\]{}]/.test(t));
-  if (!titles.length) return { front: null, rear: null };
-  const res = await wikiImages(titles);
-  for (const t of titles) {
-    const p = pickPhotos(res.get(t) || [], name);
-    if (!p.front.length && !p.rear.length) continue;
-    const urls = await wikiUrls([...p.front, ...p.rear]);
-    const r = { front: firstOnline(p.front, urls), rear: firstOnline(p.rear, urls) };
-    if (r.front || r.rear) return r;
+/** Recherche les vues d'un véhicule par son nom. */
+export async function findOnWiki(name, model) {
+  if (/[|#<>[\]{}]/.test(name)) return { front: null, rear: null };
+  for (const title of [name, `${name} (HD Universe)`, `${name} (car)`]) {
+    const p = pickPhotos(await pageFiles(title), name, model);
+    if (p.front || p.rear) return { front: p.front && photoUrl(p.front), rear: p.rear && photoUrl(p.rear) };
   }
   return { front: null, rear: null };
 }
