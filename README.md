@@ -34,4 +34,5 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - « Vue Petite Main » change seulement l'affichage : une réservation faite dans cette vue est réelle.
 - Une ligne = un véhicule et sa quantité, réservée en entier par une seule personne.
 - Statuts : à trouver → réservé → livré → validé. La validation ajoute une livraison au compteur.
+- Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.

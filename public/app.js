@@ -5,7 +5,7 @@ let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0
 let cards = new Map();
 let asPm = sessionStorage.getItem('vue-pm') === '1';
 const isAdmin = () => me.role === 'admin' && !asPm;
-function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (location.hash === '#comptes') history.replaceState(null, '', '#'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
+function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
 
 // ---------- outils ----------
 /** h('div.classe', {attributs}, enfants) : le texte passe toujours par textContent. */
@@ -91,13 +91,14 @@ function loginView() {
 }
 
 // ---------- structure ----------
-const pages = { '': ['Véhicules', listView, 'list'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'] };
+const ADMIN_PAGES = ['comptes', 'reglages'];
+const pages = { '': ['Véhicules', listView, 'list'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
   if (!me) return loginView();
   let page = location.hash.slice(1);
-  if (!Object.hasOwn(pages, page) || (page === 'comptes' && !isAdmin())) page = '';
-  const links = Object.entries(pages).filter(([k]) => k !== 'comptes' || isAdmin());
+  if (!Object.hasOwn(pages, page) || (ADMIN_PAGES.includes(page) && !isAdmin())) page = '';
+  const links = Object.entries(pages).filter(([k]) => !ADMIN_PAGES.includes(k) || isAdmin());
   const main = h('main');
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
     h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
@@ -390,6 +391,41 @@ function userDialog(u, done) {
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
     me.super && field('Rôle', role, 'Un admin gère la liste, les livraisons et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
     h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go)));
+}
+
+// ---------- réglages ----------
+const money = (n) => `${n.toLocaleString('fr-FR')} $`;
+function settingsView(main) {
+  const box = h('div', h('div.skeleton'));
+  main.append(h('div.narrow', heading('Réglages'),
+    h('div.section', h('div', h('h2', 'Rachat des pièces'), h('p.muted', 'Prix payé pour une pièce.')), plusButton('Ajouter', () => partDialog(null, load))), box));
+  async function load() {
+    try {
+      const list = await api('GET', '/api/parts');
+      box.replaceChildren(list.length ? h('ul.rows', list.map((p) => h('li', h('span.who', p.name), h('span.price', money(p.price)), button('Modifier', '', () => partDialog(p, load), { 'aria-label': `Modifier ${p.name}` }))))
+        : h('div.empty', h('h2', 'Aucun prix défini'), h('p', 'Ajoute une pièce, par exemple un moteur ou une portière, et son prix de rachat.')));
+    } catch (e) { box.replaceChildren(h('p.error', e.message)); }
+  }
+  load();
+}
+function partDialog(p, done) {
+  const d = dialog(p ? `Modifier ${p.name}` : 'Nouvelle pièce');
+  const name = h('input', { value: p?.name ?? '', autocomplete: 'off', required: true, maxLength: 60 });
+  const price = h('input', { value: p ? p.price.toLocaleString('fr-FR') : '', inputMode: 'numeric', autocomplete: 'off', required: true, maxLength: 15 });
+  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, p ? 'Enregistrer' : 'Ajouter');
+  let armed = false;
+  const del = p && button('Supprimer', 'danger', () => {
+    if (!armed) { armed = true; del.textContent = 'Confirmer la suppression'; setTimeout(() => { armed = false; del.textContent = 'Supprimer'; }, 4000); return; }
+    busy(del, async () => { await api('DELETE', `/api/parts/${p.id}`); d.close(); toast(`${p.name} supprimé de la liste.`); await done(); }, err);
+  });
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+    // « 1 500 », « 1.500 $ » et « 1500 » donnent le même prix.
+    const raw = price.value.replace(/[\s$]/g, ''), digits = /^\d{1,3}([.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, '') : raw;
+    if (!/^\d+$/.test(digits)) throw new Error('Écris le prix en chiffres, sans centimes.');
+    await api(p ? 'PATCH' : 'POST', p ? `/api/parts/${p.id}` : '/api/parts', { name: name.value, price: +digits });
+    d.close(); toast(p ? 'Prix mis à jour.' : 'Pièce ajoutée.'); await done();
+  }, err); } }, field('Pièce', name), field('Prix de rachat ($)', price), err, h('footer', del, go)));
+  (p ? price : name).focus();
 }
 
 // ---------- démarrage ----------
