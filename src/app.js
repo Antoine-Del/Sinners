@@ -4,7 +4,7 @@ import { stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { openDb } from './db.js';
-import { hashPassword, checkPassword, fakeCheck, sessions, limiter } from './auth.js';
+import { hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
 import { model, search, matchList, pub } from './catalog.js';
 import { stock } from './stock.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
@@ -24,6 +24,7 @@ const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 export async function createApp({ dir, admin, stockSeed, secure = true, photos: photoOpts = {} }) {
   const db = openDb(dir);
   const sess = sessions(db);
+  const links = resetLinks(db);
   const perIp = limiter(30), perAccount = limiter(8);
   let version = Date.now();
   const bump = () => { version++; };
@@ -115,6 +116,28 @@ export async function createApp({ dir, admin, stockSeed, secure = true, photos: 
   });
   on('POST', '/api/logout', 'none', ({ token, res }) => { sess.drop(token); cookie(res, '', 0); return {}; });
   on('GET', '/api/me', 'user', ({ me }) => me);
+  // Il faut déjà connaître le mot de passe : une session volée ne suffit pas à créer un lien.
+  on('POST', '/api/password-link', 'user', async ({ me, body, ip }) => {
+    const k = `${ip}|pw${me.id}`;
+    need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
+    perAccount.fail(k);
+    need(await checkPassword(String(body.current ?? '').slice(0, 200), one('SELECT hash FROM users WHERE id = ?', me.id).hash), 'Le mot de passe actuel est incorrect.', 403);
+    perAccount.clear(k);
+    return { token: links.create(me.id) };
+  });
+  on('POST', '/api/password-reset', 'none', async ({ body, ip, res }) => {
+    const GONE = 'Ce lien a expiré ou a déjà servi.', k = `${ip}|lien`, token = String(body.token ?? '').slice(0, 100);
+    need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
+    const u = links.user(token);
+    if (!u) perAccount.fail(k);
+    need(u, GONE, 410);
+    if (body.password === undefined) return { name: u.name };
+    const hash = await hashPassword(password(body.password));
+    tx(() => { need(links.use(token), GONE, 410); run('UPDATE users SET hash = ? WHERE id = ?', hash, u.id); sess.dropUser(u.id); });
+    perIp.clear(ip); perAccount.clear(`${ip}|${u.name.toLowerCase()}`);
+    cookie(res, sess.create(u.id), sess.maxAge);
+    return { id: u.id, name: u.name, role: u.role, super: u.super };
+  });
   on('POST', '/api/password', 'user', async ({ me, body, token, ip }) => {
     const k = `${ip}|pw${me.id}`;
     need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);

@@ -90,6 +90,24 @@ function loginView() {
   fx.assemble(form);
 }
 
+/** Page ouverte par un lien à usage unique : on choisit son nouveau mot de passe et on entre. */
+async function resetView(token) {
+  const post = (body) => api('POST', '/api/password-reset', { token, ...body });
+  const intro = h('p.muted.intro', 'Un instant…'), form = h('form', h('h1.brand', fullLogo()), intro);
+  $app.replaceChildren(h('main.login', form)); fx.assemble(form);
+  const home = () => { history.replaceState(null, '', '/'); render(); };
+  try {
+    const { name } = await post({});
+    const user = h('input', { type: 'text', value: name, autocomplete: 'username', readOnly: true, tabIndex: -1 });
+    const pw = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
+    const see = h('button.btn.quiet', { type: 'button', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; see.textContent = pw.type === 'password' ? 'Afficher le mot de passe' : 'Masquer le mot de passe'; } }, 'Afficher le mot de passe');
+    const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer et entrer');
+    intro.remove();
+    form.append(field('Identifiant', user), field('Nouveau mot de passe', pw, '8 caractères minimum.'), err, go, see);
+    form.onsubmit = (e) => { e.preventDefault(); busy(go, async () => { me = await post({ password: pw.value }); vehicles = null; toast('Mot de passe enregistré.'); home(); }, err); };
+  } catch (e) { intro.textContent = e.message; form.append(button('Aller à la connexion', 'main', home)); }
+}
+
 // ---------- recharger ----------
 let build = null, checked = -Infinity;
 async function currentBuild() {
@@ -141,6 +159,8 @@ const allowed = (page) => (page === 'stock' ? isBoss() : !ADMIN_PAGES.includes(p
 const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
+  const link = location.hash.match(/^#mdp=([\w-]+)$/);
+  if (link) return resetView(link[1]);
   if (!me) return loginView();
   let page = location.hash.slice(1);
   if (!Object.hasOwn(pages, page) || !allowed(page)) page = '';
