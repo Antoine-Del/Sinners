@@ -134,7 +134,7 @@ async function checkBuild() {
 }
 
 // ---------- structure ----------
-const ADMIN_PAGES = ['stock', 'comptes', 'reglages'];
+const ADMIN_PAGES = ['comptes', 'reglages'];
 const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 /** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
 function whole(text) {
@@ -153,9 +153,8 @@ function removeButton(path, confirm, done, err) {
 }
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
-// Le stock n'existe que pour le super admin.
-const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton });
-const allowed = (page) => (page === 'stock' ? isBoss() : !ADMIN_PAGES.includes(page) || isAdmin());
+const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
+const allowed = (page) => !ADMIN_PAGES.includes(page) || isAdmin();
 const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
