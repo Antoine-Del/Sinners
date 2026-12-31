@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { openDb } from './db.js';
 import { hashPassword, checkPassword, fakeCheck, sessions, limiter } from './auth.js';
 import { model, search, matchList, pub } from './catalog.js';
+import { stock } from './stock.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
 
 const PUBLIC = new URL('../public/', import.meta.url).pathname;
@@ -20,7 +21,7 @@ class Fail extends Error { constructor(code, msg) { super(msg); this.code = code
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 
-export async function createApp({ dir, admin, secure = true, photos: photoOpts = {} }) {
+export async function createApp({ dir, admin, stockSeed, secure = true, photos: photoOpts = {} }) {
   const db = openDb(dir);
   const sess = sessions(db);
   const perIp = limiter(30), perAccount = limiter(8);
@@ -235,6 +236,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return {};
   });
   on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
+  stock({ db, on, need, text, one, all, run, tx }).seed(stockSeed);
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
 
   // ---------- http ----------
@@ -279,6 +281,8 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     const me = sess.user(token);
     need(r.level === 'none' || me, 'Connecte-toi pour continuer.', 401);
     need(r.level !== 'admin' || me.role === 'admin', 'Page réservée aux admins.', 403);
+
+    need(r.level !== 'super' || (me.role === 'admin' && me.super), 'Page réservée au super admin.', 403);
 
     let body = {}, raw = null;
     if (req.method !== 'GET') {

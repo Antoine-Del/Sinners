@@ -54,6 +54,30 @@ export function openDb(dir) {
       name TEXT NOT NULL COLLATE NOCASE UNIQUE,
       price INTEGER NOT NULL CHECK (price BETWEEN 0 AND 999999999)
     );
+    CREATE TABLE IF NOT EXISTS stock_items (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS stock_units (
+      id INTEGER PRIMARY KEY,
+      item_id INTEGER NOT NULL REFERENCES stock_items(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      price INTEGER,
+      pos INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS stock_places (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      cash INTEGER NOT NULL DEFAULT 0 CHECK (cash >= 0),
+      cash_max INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS stock_lines (
+      place_id INTEGER NOT NULL REFERENCES stock_places(id) ON DELETE CASCADE,
+      unit_id INTEGER NOT NULL REFERENCES stock_units(id) ON DELETE CASCADE,
+      reserve INTEGER NOT NULL CHECK (reserve IN (0, 1)),
+      qty INTEGER NOT NULL CHECK (qty >= 0),
+      PRIMARY KEY (place_id, unit_id, reserve)
+    );
   `);
   // Le super admin est le premier compte admin créé. Lui seul nomme et retire les admins.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'super')) {
