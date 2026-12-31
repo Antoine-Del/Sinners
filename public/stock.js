@@ -56,40 +56,44 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   function editDialog(p, items, first, done) {
     const d = dialog(p.name, '.place-edit'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
     const row = (key, name, now, change, item) => ({ key, name, now, change, raw: '', item });
-    const parts = [{ id: 0, icon: 'cash', name: 'Argent', mode: 'add', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name, mode: 'add',
+    const parts = [{ id: 0, icon: 'cash', name: 'Argent', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name,
       rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name, (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, reserve }))) }))];
     let at = parts.find((x) => x.id === first) || parts[0];
-    /** « +10 » et « -5 » marchent aussi, comme avec le bot, quel que soit le bouton choisi. */
-    const read = (r, mode) => {
-      const raw = r.raw.replace(/[\s$]/g, '').replace(/^[−–]/, '-');
+    /** Comme avec le bot : « +10 » ajoute, « -10 » retire, « 10 » remplace. */
+    const read = (r) => {
+      const raw = r.raw.replace(/[\s$]/g, '').replace(/^[−–]/, '-'), sign = /^[+-]/.exec(raw)?.[0];
       if (!raw) return null;
-      const n = whole(raw.replace(/^[+-]/, ''));
-      if (raw[0] === '-' || (mode === 'sub' && raw[0] !== '+')) return { op: 'add', n: -n, to: r.now - n };
-      return mode === 'set' && raw[0] !== '+' ? { op: 'set', n, to: n } : { op: 'add', n, to: r.now + n };
+      const n = whole(raw.slice(sign ? 1 : 0));
+      return sign ? { op: 'add', n: +`${sign}${n}`, to: r.now + +`${sign}${n}` } : { op: 'set', n, to: n };
     };
     const tabs = h('div.tabs', { role: 'group', 'aria-label': 'À modifier' }), body = h('div');
     const dots = () => parts.forEach((x, k) => { tabs.children[k].lastChild.textContent = x.rows.some((r) => r.raw.trim()) ? '•' : ''; });
-    const input = (r, part) => {
+    const input = (r) => {
       const out = h('p.hint', { 'aria-live': 'polite' });
-      r.paint = () => {
+      const paint = () => {
         let c = null, bad = '';
-        try { c = read(r, part.mode); if (c?.to < 0) bad = `Il n’y en a que ${nf(r.now)}.`; } catch (e) { bad = e.message; }
+        if (!/^\s*[+−–-]\s*$/.test(r.raw)) try { c = read(r); if (c?.to < 0) bad = `Il n’y en a que ${nf(r.now)}.`; } catch (e) { bad = e.message; }
         out.className = bad ? 'hint error' : 'hint';
         out.textContent = bad || (c ? `${nf(r.now)} → ${nf(c.to)}` : `Actuellement ${nf(r.now)}`);
+        [...keys.children].forEach((b) => b.setAttribute('aria-pressed', String(r.raw.trim().replace(/^[−–]/, '-')[0] === b.value)));
+        dots();
       };
-      const el = h('input', { value: r.raw, inputMode: 'numeric', autocomplete: 'off', maxLength: 15, placeholder: '0', oninput: () => { r.raw = el.value; r.paint(); dots(); } });
-      const f = field(r.name, el); f.append(out); r.paint();
+      const el = h('input', { value: r.raw, inputMode: 'numeric', autocomplete: 'off', maxLength: 15, oninput: () => { r.raw = el.value; paint(); } });
+      // Certains claviers de téléphone n'ont ni + ni - : ces touches posent le signe, sans fermer le clavier.
+      const keys = h('div.signs', [['-', '−', 'Retirer'], ['+', '+', 'Ajouter']].map(([v, text, label]) => h('button', { type: 'button', value: v, 'aria-label': `${label}, ${r.name}`, onpointerdown: (e) => e.preventDefault(), onclick: () => {
+        const rest = el.value.trim().replace(/^[+−–-]\s*/, '');
+        r.raw = el.value = el.value.trim().replace(/^[−–]/, '-')[0] === v ? rest : v + rest;
+        el.focus(); el.setSelectionRange(el.value.length, el.value.length); paint();
+      } }, text)));
+      const f = field(r.name, el); f.classList.add('move'); f.append(out, keys); paint();
       return f;
     };
     function show(part) {
       at = part;
       parts.forEach((x, k) => tabs.children[k].setAttribute('aria-pressed', String(x === part)));
-      const modes = h('div.choice', { role: 'group', 'aria-label': 'Type de changement' }, [['add', 'Ajouter'], ['sub', 'Retirer'], ['set', 'Remplacer']].map(([k, name]) => h('button', { type: 'button', 'aria-pressed': String(part.mode === k), onclick: (e) => {
-        part.mode = k; [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); part.rows.forEach((r) => r.paint());
-      } }, name)));
       const apart = part.rows.filter((r) => r.reserve);
-      body.replaceChildren(modes, h('div.cols', part.rows.filter((r) => !r.reserve).map((r) => input(r, part))),
-        ...(apart.length ? [h('details', { open: apart.some((r) => r.now || r.raw) }, h('summary', 'Réserve, comptée à part'), h('div.cols', apart.map((r) => input(r, part))))] : []));
+      body.replaceChildren(h('p.hint.how', h('b', '+10'), ' ajoute, ', h('b', '-10'), ' retire, ', h('b', '10'), ' remplace.'), h('div', part.rows.filter((r) => !r.reserve).map(input)),
+        ...(apart.length ? [h('details', { open: apart.some((r) => r.now || r.raw) }, h('summary', 'Réserve, comptée à part'), h('div', apart.map(input)))] : []));
       tabs.children[parts.indexOf(part)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     tabs.append(...parts.map((x) => h('button', { type: 'button', onclick: () => show(x) }, sign(x.icon), x.name, h('span'))));
@@ -97,7 +101,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
       const send = { lines: [] };
       for (const part of parts) for (const r of part.rows) {
         let c;
-        try { c = read(r, part.mode); } catch (x) { show(part); throw x; }
+        try { c = read(r); } catch (x) { show(part); throw x; }
         if (!c) continue;
         if (c.to < 0) { show(part); throw new Error(`${part.id ? `${part.name}, ${r.name.toLowerCase()}` : 'Argent'} : il n’y en a que ${nf(r.now)}.`); }
         const move = { op: c.op, n: c.n };
