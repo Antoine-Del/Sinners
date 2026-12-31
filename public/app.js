@@ -85,7 +85,7 @@ function loginView() {
 }
 
 // ---------- recharger ----------
-let build = null, outdated = false, checked = -Infinity;
+let build = null, checked = -Infinity;
 async function currentBuild() {
   const r = await fetch('/version.json', { cache: 'no-store' });
   if (!r.ok) throw new Error('version');
@@ -99,12 +99,14 @@ async function reload(btn) {
 function showUpdate() {
   if (document.querySelector('.update')) return;
   const go = button('Recharger', 'main', () => reload(go));
-  $app.prepend(h('div.update', { role: 'status' }, h('span', 'Nouvelle version disponible'), go));
+  const pop = h('div.update', { role: 'status' }, h('span', h('b', 'Nouvelle version disponible'), h('small', 'Recharge pour en profiter.')), go);
+  document.body.append(pop);
 }
+function sawBuild(v) { if (!v) return; build ??= v; if (v !== build) showUpdate(); }
 async function checkBuild() {
-  if (document.hidden || performance.now() - checked < 60_000) return;
+  if (document.hidden || performance.now() - checked < 15_000) return;
   checked = performance.now();
-  try { const v = await currentBuild(); build ??= v; if (v !== build) { outdated = true; showUpdate(); } } catch { checked = -Infinity; }
+  try { sawBuild(await currentBuild()); } catch { checked = -Infinity; }
 }
 
 // ---------- structure ----------
@@ -124,7 +126,6 @@ function render() {
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
-  if (outdated) showUpdate();
 }
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
@@ -161,6 +162,7 @@ async function refresh() {
   const again = () => { clearTimeout(timer); if (me && !document.hidden && $grid?.isConnected) timer = setTimeout(refresh, vehicles?.some((v) => v.photos === 'pending') ? 2500 : 8000); };
   try {
     const r = await api('GET', `/api/vehicles?v=${vehicles ? version : ''}`);
+    sawBuild(r.build);
     if (!r.same) { version = r.version; vehicles = r.vehicles; if ($grid?.isConnected) draw(); }
     refresh.failed = false;
   } catch (e) {
@@ -444,7 +446,7 @@ function partDialog(p, done) {
 }
 
 // ---------- démarrage ----------
-setInterval(checkBuild, 5 * 60_000);
+setInterval(checkBuild, 30_000);
 document.addEventListener('visibilitychange', checkBuild);
 addEventListener('online', checkBuild);
 checkBuild();
