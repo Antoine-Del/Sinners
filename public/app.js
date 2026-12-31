@@ -1,0 +1,362 @@
+const $app = document.getElementById('app');
+const $toast = document.getElementById('toast');
+let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
+
+// ---------- outils ----------
+/** h('div.classe', {attributs}, enfants) : le texte passe toujours par textContent. */
+function h(tag, props, ...kids) {
+  if (props instanceof Node || typeof props !== 'object' || props === null || Array.isArray(props)) { kids.unshift(props); props = {}; }
+  const [name, ...cls] = tag.split('.');
+  const el = document.createElement(name);
+  if (cls.length) el.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && !k.includes('-') && !['list', 'role', 'form'].includes(k)) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false));
+  return el;
+}
+function icon(id, cls = 'i') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', `#i-${id}`); s.append(u);
+  return s;
+}
+const plural = (n, s) => `${n} ${s}${n > 1 ? 's' : ''}`;
+const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+async function api(method, path, body) {
+  const image = body instanceof Blob;
+  let r;
+  try {
+    r = await fetch(path, { method, headers: method === 'GET' ? {} : { 'Content-Type': image ? body.type : 'application/json' }, body: method === 'GET' ? undefined : image ? body : JSON.stringify(body || {}) });
+  } catch { throw new Error('Pas de connexion. Vérifie ton réseau et réessaie.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && me) { me = null; vehicles = null; closeDialogs(); render(); }
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur du serveur. Réessaie dans un instant.'), { status: r.status });
+  return j;
+}
+function toast(msg, bad) {
+  // Au-dessus d'une fenêtre ouverte, le message doit être dans la même couche.
+  (document.querySelector('dialog[open]') || document.body).append($toast);
+  $toast.textContent = msg; $toast.className = bad ? 'on bad' : 'on';
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.className = ''; }, bad ? 5000 : 2600);
+}
+/** Désactive le bouton pendant l'appel et affiche l'erreur si besoin. */
+async function busy(btn, fn, errorEl) {
+  if (btn.disabled) return;
+  btn.disabled = true; if (errorEl) errorEl.textContent = '';
+  try { return await fn(); } catch (e) { if (errorEl) errorEl.textContent = e.message; else toast(e.message, true); } finally { btn.disabled = false; }
+}
+const button = (label, cls, onclick, props = {}) => h(`button.btn${cls ? `.${cls}` : ''}`, { type: 'button', onclick, ...props }, label);
+const closeDialogs = () => document.querySelectorAll('dialog').forEach((d) => d.close());
+function dialog(title, cls = '') {
+  const id = `d${Math.random().toString(36).slice(2)}`;
+  const d = h(`dialog${cls}`, { 'aria-labelledby': id, onclick: (e) => { if (e.target === d && d.dataset.down) d.close(); }, onpointerdown: (e) => {
+    const r = d.getBoundingClientRect();
+    d.dataset.down = e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ? '1' : '';
+  }, onclose: () => { document.body.append($toast); d.remove(); } });
+  d.append(h('header', h('h2', { id }, title), h('button.btn.quiet.icon', { type: 'button', 'aria-label': 'Fermer', onclick: () => d.close() }, icon('close'))));
+  document.body.append(d); d.showModal();
+  return d;
+}
+function stepper(value, label = 'Quantité') {
+  const input = h('input', { type: 'number', inputMode: 'numeric', min: 1, max: 999, value, 'aria-label': label, onfocus: (e) => e.target.select() });
+  const add = (n) => { input.value = Math.min(999, Math.max(1, (+input.value || 1) + n)); };
+  const el = h('div.step', h('button', { type: 'button', 'aria-label': 'Moins', onclick: () => add(-1) }, icon('minus')), input, h('button', { type: 'button', 'aria-label': 'Plus', onclick: () => add(1) }, icon('plus')));
+  return { el, input, get: () => +input.value, set: (n) => { input.value = n; } };
+}
+const field = (label, input, hint) => { input.id ||= `f${Math.random().toString(36).slice(2)}`; return h('div.field', h('label', { htmlFor: input.id }, label), input, hint && h('p.hint', hint)); };
+const noPhoto = (msg) => h('div.none', icon('car'), msg && h('span', msg));
+
+// ---------- connexion ----------
+function loginView() {
+  const name = h('input', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, required: true });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Se connecter');
+  $app.replaceChildren(h('main.login', h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+    me = await api('POST', '/api/login', { name: name.value, password: pw.value });
+    tab = 'todo'; query = ''; location.hash = ''; render();
+  }, err); } }, h('h1.wordmark', 'Sinners'), h('p.muted', 'La liste des véhicules recherchés.'), field('Identifiant', name), field('Mot de passe', pw), err, go)));
+}
+
+// ---------- structure ----------
+const pages = { '': ['Véhicules', listView], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView] };
+function render() {
+  clearTimeout(timer);
+  if (!me) return loginView();
+  let page = location.hash.slice(1);
+  if (!Object.hasOwn(pages, page) || (page === 'comptes' && me.role !== 'admin')) page = '';
+  const links = Object.entries(pages).filter(([k]) => k !== 'comptes' || me.role === 'admin');
+  const main = h('main');
+  $app.replaceChildren(h('header.top', h('div', h('span.wordmark', 'Sinners'),
+    h('nav', { 'aria-label': 'Pages' }, links.map(([k, [label]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, label))),
+    h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user')))), main);
+  document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
+  pages[page][1](main);
+}
+function accountDialog() {
+  const d = dialog(me.name);
+  const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true }), next = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
+  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Changer le mot de passe');
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/password', { current: cur.value, next: next.value }); d.close(); toast('Mot de passe changé.'); }, err); } },
+    h('input', { type: 'text', autocomplete: 'username', value: me.name, hidden: true }),
+    field('Mot de passe actuel', cur), field('Nouveau mot de passe', next, '8 caractères minimum.'), err,
+    h('footer', button('Se déconnecter', '', (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); })), go)));
+}
+
+// ---------- liste ----------
+const STATES = { todo: 'À trouver', reserved: 'Réservé', delivered: 'Livré', validated: 'Validé' };
+const TABS = [['todo', 'À trouver'], ['mine', 'À moi'], ['reserved', 'Réservés'], ['delivered', 'Livrés'], ['validated', 'Validés'], ['all', 'Tout']];
+const mine = (v) => v.userId === me.id && (v.status === 'reserved' || v.status === 'delivered');
+const inTab = (v, t) => (t === 'all' ? true : t === 'mine' ? mine(v) : v.status === t);
+let $tabs, $grid, cards = new Map();
+
+function listView(main) {
+  cards = new Map();
+  $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
+  $grid = h('div.grid');
+  main.append(h('h1', { hidden: true }, 'Véhicules'));
+  if (me.role === 'admin') main.append(addPanel());
+  main.append(h('div.tools', $tabs, h('div.find', icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher dans la liste', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }))), $grid);
+  if (vehicles) draw(); else $grid.append(...[1, 2, 3].map(() => h('div.skeleton')));
+  refresh();
+}
+async function refresh() {
+  clearTimeout(timer);
+  const again = () => { clearTimeout(timer); if (me && !document.hidden && $grid?.isConnected) timer = setTimeout(refresh, vehicles?.some((v) => v.photos === 'pending') ? 2500 : 8000); };
+  try {
+    const r = await api('GET', `/api/vehicles?v=${vehicles ? version : ''}`);
+    if (!r.same) { version = r.version; vehicles = r.vehicles; if ($grid?.isConnected) draw(); }
+    refresh.failed = false;
+  } catch (e) {
+    if (!refresh.failed && me) toast(e.message, true);
+    refresh.failed = true;
+    if (!vehicles && $grid?.isConnected) $grid.replaceChildren(h('div.empty', h('h2', 'Liste indisponible'), h('p', 'Nouvel essai dans quelques secondes.')));
+  }
+  again();
+}
+function draw() {
+  if (!vehicles || !$grid) return;
+  if ($tabs.childElementCount !== TABS.length) $tabs.replaceChildren(...TABS.map(([k, label]) => h('button', { type: 'button', onclick: () => { tab = k; draw(); } }, label, h('span'))));
+  TABS.forEach(([k], i) => { const b = $tabs.children[i]; b.setAttribute('aria-pressed', tab === k); b.lastChild.textContent = vehicles.filter((v) => inTab(v, k)).length; });
+  const q = fold(query.trim());
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
+  const els = shown.map((v) => {
+    const sig = JSON.stringify(v), old = cards.get(v.id);
+    if (old?.sig === sig) return old.el;
+    const el = card(v); cards.set(v.id, { sig, el }); return el;
+  });
+  if (!els.length) return $grid.replaceChildren(empty(q));
+  // Ne touche que ce qui change, pour garder le focus et la position de lecture.
+  const keep = new Set(els);
+  [...$grid.children].forEach((c) => { if (!keep.has(c)) c.remove(); });
+  els.forEach((el, i) => { if ($grid.children[i] !== el) $grid.insertBefore(el, $grid.children[i] || null); });
+}
+function empty(q) {
+  const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
+    : !vehicles.length ? ['La liste est vide', me.role === 'admin' ? 'Tape un nom ci-dessus pour ajouter le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
+      : { todo: ['Tout est pris', 'Aucun véhicule à trouver pour le moment.'], mine: ['Rien en cours pour toi', 'Réserve un véhicule dans « À trouver ».'], reserved: ['Aucune réservation', 'Les véhicules réservés apparaissent ici.'], delivered: ['Aucune livraison à valider', 'Les véhicules livrés attendent ici la validation d’un admin.'], validated: ['Rien de validé', 'Les livraisons validées apparaissent ici.'] }[tab];
+  return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
+}
+
+const DONE = { reserve: 'Réservé pour toi.', cancel: 'Réservation annulée.', deliver: 'Déclaré livré.', undeliver: 'De nouveau réservé pour toi.', release: 'Véhicule libéré.', refuse: 'Livraison refusée.', validate: 'Livraison validée.', unvalidate: 'Validation annulée.', reopen: 'De nouveau à trouver.' };
+const act = (v, name) => (e) => busy(e.currentTarget, async () => {
+  try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); } finally { await refresh(); }
+});
+function card(v) {
+  const own = v.userId === me.id, admin = me.role === 'admin';
+  const acts = [];
+  if (v.status === 'todo') acts.push(['Réserver', 'main', 'reserve']);
+  if (v.status === 'reserved' && own) acts.push(['Annuler', '', 'cancel'], ['Déclarer livré', 'main', 'deliver']);
+  if (v.status === 'reserved' && !own && admin) acts.push(['Libérer', '', 'release']);
+  if (v.status === 'delivered' && admin) acts.push(['Refuser', '', 'refuse'], ['Valider', 'main', 'validate']);
+  if (v.status === 'delivered' && !admin && own) acts.push(['Pas encore livré', '', 'undeliver']);
+  if (v.status === 'validated' && admin) acts.push(['Annuler la validation', '', 'unvalidate'], ['Rechercher à nouveau', '', 'reopen']);
+  const who = v.status === 'todo' ? '' : own ? ' par toi' : v.user ? ` par ${v.user}` : '';
+  const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
+  return h('article.v', { 'data-s': v.status },
+    shots.length
+      ? h('button.shots', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' }), h('figcaption', label))),
+        shots.length < 2 && noPhoto(v.photos === 'pending' ? 'Recherche…' : v.front ? 'Pas de vue arrière' : 'Pas de vue avant'))
+      : h('div.shots', noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo')),
+    h('div.body',
+      h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé')),
+        h('span.qty', { 'aria-label': `Quantité : ${v.qty}` }, `×${v.qty}`),
+        admin && h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Modifier ${v.name}`, onclick: () => editDialog(v) }, icon('edit'))),
+      h('p.state', STATES[v.status] + who),
+      acts.length ? h('div.acts', acts.map(([label, cls, name]) => button(label, cls, act(v, name)))) : null));
+}
+function lightbox(v, shots) {
+  dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
+}
+
+// ---------- ajout ----------
+function thumb(model) {
+  const box = h('span.th');
+  if (!model) box.append(icon('car'));
+  else box.append(h('img', { src: `/api/catalog/${encodeURIComponent(model)}`, alt: '', loading: 'lazy', onerror: () => box.replaceChildren(icon('car')) }));
+  return box;
+}
+const subtitle = (o) => [o.brand, o.cls, o.model].filter(Boolean).join(' · ');
+const listed = (model, name) => vehicles?.some((v) => v.status !== 'validated' && (model ? v.model === model : !v.model && fold(v.name) === fold(name)));
+
+function addPanel() {
+  let options = [], at = 0, chosen = null, seq = 0, wait;
+  const step = stepper(1);
+  const list = h('ul.list', { id: 'suggestions', role: 'listbox', 'aria-label': 'Véhicules proposés', hidden: true });
+  const input = h('input', { id: 'add', placeholder: 'Tape un nom, par exemple Sultan', autocomplete: 'off', spellcheck: false, maxLength: 80, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'suggestions', 'aria-autocomplete': 'list' });
+  const go = button('Ajouter', 'main', () => save(), { disabled: true });
+  const hint = h('p.hint', { hidden: true });
+  const open = (yes) => { list.hidden = !yes; input.setAttribute('aria-expanded', yes); if (!yes) input.removeAttribute('aria-activedescendant'); };
+  const mark = () => [...list.children].forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) { input.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
+  const pick = (o) => {
+    chosen = o; input.value = o.name; go.disabled = false; open(false);
+    const dup = listed(o.model, o.name);
+    hint.hidden = !dup && !!o.model;
+    hint.textContent = dup ? 'Ce véhicule est déjà dans la liste. L’ajouter créera une deuxième ligne.' : 'Nom gardé tel quel. Si aucune photo n’est trouvée, tu pourras en ajouter une.';
+  };
+  const show = (text) => {
+    list.replaceChildren(...options.map((o, i) => h('li', { id: `s${i}`, role: 'option', onpointerdown: (e) => e.preventDefault(), onclick: () => pick(o) }, thumb(o.model),
+      h('span', h('b', o.model ? o.name : `Garder « ${text} »`), h('small', o.model ? subtitle(o) : 'Véhicule moddé ou absent de la liste')))));
+    open(true); mark();
+  };
+  input.addEventListener('input', () => {
+    chosen = null; go.disabled = true; hint.hidden = true; clearTimeout(wait); const n = ++seq, text = input.value.trim();
+    if (!text) return open(false);
+    wait = setTimeout(async () => {
+      try { const r = await api('GET', `/api/catalog?q=${encodeURIComponent(text)}`); if (n !== seq) return; options = [...r, { name: text }]; at = 0; show(text); } catch (e) { toast(e.message, true); }
+    }, 160);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') open(false);
+    if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden) pick(options[at]); else if (chosen) save(); }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && options.length && !list.hidden) { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length; mark(); }
+  });
+  input.addEventListener('blur', () => open(false));
+  input.addEventListener('focus', () => { if (!chosen && options.length && input.value.trim()) open(true); });
+  const save = () => chosen && busy(go, async () => {
+    const o = chosen;
+    await api('POST', '/api/vehicles', { items: [{ model: o.model, name: o.name, qty: step.get() }] });
+    toast(`${o.name} ajouté.`); chosen = null; options = []; input.value = ''; step.set(1); hint.hidden = true; input.focus();
+    if (tab !== 'all') tab = 'todo';
+    await refresh();
+  }).then(() => { go.disabled = !chosen; });
+  return h('section.add', h('label', { htmlFor: 'add' }, 'Ajouter un véhicule'),
+    h('div.row', h('div.combo', input, list), step.el, go, button('Coller une liste', '', pasteDialog)), hint);
+}
+
+function pasteDialog() {
+  const d = dialog('Coller une liste');
+  const area = h('textarea', { placeholder: 'Sultan x2\nAdder\n3 T20', spellcheck: false });
+  const err = h('p.error', { role: 'alert' });
+  const go = button('Vérifier la liste', 'main', () => busy(go, async () => review(await api('POST', '/api/match', { text: area.value })), err));
+  const first = h('div', field('Un véhicule par ligne', area, 'Tu peux mettre une quantité : « Sultan x2 » ou « 2 Sultan ».'), err, h('footer', go));
+  d.append(first); area.focus();
+
+  function review(found) {
+    const rows = found.map((f) => {
+      const keep = { name: f.raw };
+      const options = [...f.options, keep];
+      const select = h('select', { 'aria-label': `Véhicule pour ${f.raw}` }, options.map((o, i) => h('option', { value: i }, o.model ? `${o.name} (${o.model})` : `Garder « ${f.raw} »`)));
+      const step = stepper(f.qty, `Quantité pour ${f.raw}`);
+      const note = h('span.warn');
+      const row = { on: true, get: () => ({ ...options[+select.value], qty: step.get() }) };
+      const check = () => { const o = options[+select.value]; note.textContent = (!o.model ? ' · véhicule moddé ?' : f.sure ? '' : ' · à vérifier') + (listed(o.model, o.name) ? ' · déjà dans la liste' : ''); };
+      select.addEventListener('change', () => { f.sure = true; check(); }); check();
+      row.el = h('li', h('span.raw', `« ${f.raw} »`, note), select, step.el, h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Retirer ${f.raw}`, onclick: () => { row.on = false; row.el.remove(); count(); } }, icon('close')));
+      return row;
+    });
+    const err2 = h('p.error', { role: 'alert' });
+    const save = button('', 'main', () => busy(save, async () => {
+      const items = rows.filter((r) => r.on).map((r) => r.get());
+      await api('POST', '/api/vehicles', { items });
+      d.close(); toast(items.length > 1 ? `${items.length} véhicules ajoutés.` : 'Véhicule ajouté.'); if (tab !== 'all') tab = 'todo'; await refresh();
+    }, err2));
+    const count = () => { const n = rows.filter((r) => r.on).length; save.textContent = `Ajouter ${plural(n, 'véhicule')}`; if (!n) back(); };
+    const second = h('div', h('ul.paste', rows.map((r) => r.el)), err2, h('footer', button('Modifier le texte', '', () => back()), save));
+    const back = () => { second.remove(); first.hidden = false; };
+    first.hidden = true; d.append(second); count();
+  }
+}
+
+// ---------- modification ----------
+/** Réduit la photo dans le navigateur avant l'envoi. */
+async function shrink(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch { throw new Error('Cette image est illisible. Essaie en JPG ou PNG.'); }
+  const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+  const c = h('canvas', { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+  return new Promise((ok, ko) => c.toBlob((b) => (b ? ok(b) : ko(new Error('Cette image est illisible.'))), 'image/jpeg', 0.86));
+}
+function editDialog(v) {
+  const d = dialog(`Modifier ${v.name}`);
+  const name = h('input', { value: v.name, required: true, maxLength: 80 }), step = stepper(v.qty), err = h('p.error', { role: 'alert' });
+  const save = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
+  let armed = false;
+  const del = button('Supprimer', 'danger', () => {
+    if (!armed) { armed = true; del.textContent = 'Confirmer la suppression'; setTimeout(() => { armed = false; del.textContent = 'Supprimer'; }, 4000); return; }
+    busy(del, async () => { await api('DELETE', `/api/vehicles/${v.id}`); d.close(); toast(`${v.name} supprimé.`); await refresh(); }, err);
+  });
+  const photo = (side, label) => {
+    const box = h('div'), e = h('p.error', { role: 'alert' });
+    const paint = (f) => box.replaceChildren(f ? h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }) : noPhoto());
+    paint(v[side]);
+    const set = (btn, get) => busy(btn, async () => { const r = await api('PUT', `/api/vehicles/${v.id}/photo/${side}`, await get()); paint(r.file); link.value = ''; toast('Photo enregistrée.'); await refresh(); }, e);
+    const link = h('input', { type: 'url', placeholder: 'https://…', 'aria-label': `Lien de la photo ${label.toLowerCase()}`, onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); use.click(); } } });
+    const use = button('Utiliser le lien', '', () => { if (!link.value.trim()) { e.textContent = 'Colle d’abord un lien vers une image.'; return; } set(use, () => ({ url: link.value })); });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) set(send, () => shrink(f)); } });
+    const send = button('Envoyer une photo', '', () => file.click());
+    const reset = button('Photo automatique', 'quiet', () => busy(reset, async () => { await api('DELETE', `/api/vehicles/${v.id}/photo/${side}`); paint(null); toast('Recherche relancée.'); await refresh(); }, e));
+    return h('div.photo', box, h('div', h('h3', `Photo ${label.toLowerCase()}`), h('div.row', link, use), h('div.row', send, file, reset), e));
+  };
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(save, async () => { await api('PATCH', `/api/vehicles/${v.id}`, { name: name.value, qty: step.get() }); d.close(); toast('Modifications enregistrées.'); await refresh(); }, err); } },
+    field('Nom', name), h('div.field', h('label', 'Quantité'), step.el), photo('front', 'Avant'), photo('rear', 'Arrière'), err, h('footer', del, save)));
+}
+
+// ---------- compteur ----------
+async function scoresView(main) {
+  const box = h('div', h('div.skeleton'));
+  main.append(h('div.narrow', h('h1', 'Livraisons validées'), box));
+  try {
+    const rows = await api('GET', '/api/scores');
+    box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernière le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucune livraison validée')),
+      h('span.n', String(r.deliveries), h('small', plural(r.vehicles, 'véhicule'))))))
+      : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès la première livraison validée.')));
+  } catch (e) { box.replaceChildren(h('p.error', e.message)); }
+}
+
+// ---------- comptes ----------
+const roles = (value) => h('select', { value }, h('option', { value: 'pm', selected: value !== 'admin' }, 'PM'), h('option', { value: 'admin', selected: value === 'admin' }, 'Admin'));
+function usersView(main) {
+  const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
+  const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
+  const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
+  const box = h('div', h('div.skeleton'));
+  main.append(h('div.narrow', h('h1', 'Comptes'),
+    h('form.panel', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); toast(`Compte ${name.value.trim()} créé.`); name.value = pw.value = ''; await load(); }, err); } },
+      h('h2', 'Nouveau compte'), h('div.cols', field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), field('Rôle', role)), err, go), box));
+  async function load() {
+    try {
+      const list = await api('GET', '/api/users');
+      box.replaceChildren(h('ul.rows', list.map((u) => h('li', h('span.who', { className: u.active ? 'who' : 'who off' }, u.name, u.id === me.id && ' (toi)', h('small', (u.role === 'admin' ? 'Admin' : 'PM') + (u.active ? '' : ', désactivé'))),
+        u.id === me.id ? null : h('div.btns', button('Modifier', '', () => userDialog(u, load)),
+          button(u.active ? 'Désactiver' : 'Réactiver', '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await load(); })))))));
+    } catch (e) { box.replaceChildren(h('p.error', e.message)); }
+  }
+  load();
+}
+function userDialog(u, done) {
+  const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
+  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { role: role.value, ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
+    field('Rôle', role), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err, h('footer', go)));
+}
+
+// ---------- démarrage ----------
+addEventListener('hashchange', () => { closeDialogs(); render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me && $grid?.isConnected) refresh(); });
+try { me = await api('GET', '/api/me'); } catch (e) { if (e.status !== 401) toast(e.message, true); }
+render();

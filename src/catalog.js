@@ -1,0 +1,92 @@
+import { readFileSync } from 'node:fs';
+
+const CLASSES = {
+  COMPACT: 'Compacte', SEDAN: 'Berline', SUV: 'SUV', COUPE: 'Coupé', MUSCLE: 'Muscle', SPORT: 'Sportive', SPORTS: 'Sportive',
+  SPORT_CLASSIC: 'Sportive classique', SUPER: 'Supersportive', MOTORCYCLE: 'Moto', OFF_ROAD: 'Tout-terrain', INDUSTRIAL: 'Industriel',
+  UTILITY: 'Utilitaire', VAN: 'Van', CYCLE: 'Vélo', BOAT: 'Bateau', HELICOPTER: 'Hélicoptère', PLANE: 'Avion', SERVICE: 'Service',
+  EMERGENCY: 'Urgence', MILITARY: 'Militaire', COMMERCIAL: 'Commercial', RAIL: 'Train', OPEN_WHEEL: 'Monoplace',
+};
+export const key = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+
+export const catalog = JSON.parse(readFileSync(new URL('../data/catalog.json', import.meta.url), 'utf8')).map((v) => ({
+  ...v, kn: key(v.n), kb: key(v.b + v.n), cls: CLASSES[v.c] || '',
+}));
+const byModel = new Map(catalog.map((v) => [v.m, v]));
+export const model = (m) => byModel.get(m);
+export const pub = (v) => ({ model: v.m, name: v.n, brand: v.b, cls: v.cls });
+
+function distance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1]));
+    if (Math.min(...cur) > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Score : 0 = exact, plus grand = moins proche, null = sans rapport. */
+function score(v, q) {
+  if (v.kn === q) return 0;
+  if (v.m === q) return 0.5;
+  if (v.kb === q) return 1;
+  if (v.kn.startsWith(q)) return 2;
+  if (v.m.startsWith(q)) return 3;
+  if (q.length >= 2 && (v.kn.includes(q) || v.kb.includes(q))) return 4;
+  if (q.length >= 5) {
+    const max = q.length >= 8 ? 2 : 1;
+    const d = Math.min(distance(q, v.kn, max), distance(q, v.m, max));
+    if (d <= max) return 5 + d;
+  }
+  return null;
+}
+
+const rank = (q) => catalog
+  .map((v) => ({ v, s: score(v, q) }))
+  .filter((x) => x.s !== null)
+  .sort((a, b) => a.s - b.s
+    || a.v.m.startsWith('drift') - b.v.m.startsWith('drift')
+    || a.v.kn.length - b.v.kn.length
+    || a.v.m.length - b.v.m.length || a.v.m.localeCompare(b.v.m));
+
+export function search(text, limit = 8) {
+  const q = key(text);
+  return q ? rank(q).slice(0, limit).map((x) => x.v) : [];
+}
+
+const sameName = (text) => { const q = key(text); return catalog.some((v) => v.kn === q || v.kb === q); };
+const exact = (text) => { const q = key(text); const r = q && rank(q)[0]; return r && r.s <= 1 ? r.v : null; };
+
+/** Lit une ligne collée : « 2x Sultan », « Adder x3 », « - T20 (2) »… */
+export function parseLine(line) {
+  const text = line.trim().replace(/^[-–—•*·>]+\s*/, '').replace(/^\d{1,3}[.)]\s+/, '').trim();
+  if (!text) return null;
+  const got = (name, n) => (+n > 0 ? { name: name.trim(), qty: +n } : { name: text, qty: 1 });
+  // Quantité écrite sans ambiguïté.
+  let m = /^x?(\d{1,3})\s*[x×*]\s*(.+)$/i.exec(text) || /^x(\d{1,3})\s+(.+)$/i.exec(text);
+  if (m && !sameName(text)) return got(m[2], m[1]);
+  m = /^(.+?)(?:\s*\(\s*[x×]?\s*(\d{1,3})\s*\)|\s*[:=]\s*(\d{1,3})|\s*[×*]\s*(\d{1,3})|\s+x\s*(\d{1,3})|\s+(\d{1,3})\s*[x×])$/i.exec(text);
+  if (m) return got(m[1], m[2] || m[3] || m[4] || m[5] || m[6]);
+  // « 811 », « 190z » ou « Bati 801 » sont des noms : ils passent avant une quantité devinée.
+  if (sameName(text)) return { name: text, qty: 1 };
+  m = /^(\d{1,3})\s+(.+)$/.exec(text);
+  if (m) return got(m[2], m[1]);
+  m = /^(.+?)\s+(?:[-–]\s*)?(\d{1,3})$/.exec(text);
+  if (m && exact(m[1])) return got(m[1], m[2]);
+  return { name: text, qty: 1 };
+}
+
+export function matchList(text) {
+  const out = [];
+  for (const line of text.split(/[\n,;]+/)) {
+    const p = parseLine(line);
+    if (!p || !p.name || out.length >= 200) continue;
+    const name = p.name.slice(0, 80);
+    const ranked = rank(key(name) || '?').slice(0, 6);
+    const sure = ranked.length > 0 && ranked[0].s <= 1;
+    out.push({ raw: name, qty: p.qty, sure, options: ranked.map((x) => pub(x.v)) });
+  }
+  return out;
+}

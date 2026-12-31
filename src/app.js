@@ -1,0 +1,277 @@
+import http from 'node:http';
+import { createReadStream, readFileSync, readdirSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join, extname } from 'node:path';
+import { createHash } from 'node:crypto';
+import { openDb } from './db.js';
+import { hashPassword, checkPassword, fakeCheck, sessions, limiter } from './auth.js';
+import { model, search, matchList, pub } from './catalog.js';
+import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
+
+const PUBLIC = new URL('../public/', import.meta.url).pathname;
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
+  'Strict-Transport-Security': 'max-age=31536000',
+};
+
+class Fail extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
+
+export async function createApp({ dir, admin, secure = true, photos: photoOpts = {} }) {
+  const db = openDb(dir);
+  const sess = sessions(db);
+  const perIp = limiter(30), perAccount = limiter(8);
+  let version = Date.now();
+  const bump = () => { version++; };
+  const photos = photoStore(db, dir, { ...photoOpts, onChange: bump });
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const run = (sql, ...a) => db.prepare(sql).run(...a);
+  const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+
+  if (!one('SELECT 1 FROM users') && admin?.name && admin?.password) {
+    run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', admin.name, 'admin', await hashPassword(admin.password), Date.now());
+    console.log('Premier compte admin créé.');
+  }
+
+  const files = new Map(readdirSync(PUBLIC, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
+    const p = join(f.parentPath, f.name), body = readFileSync(p);
+    return [`/${p.slice(PUBLIC.length)}`, { body, type: MIME[extname(p)] || 'application/octet-stream', etag: `"${createHash('sha1').update(body).digest('hex')}"` }];
+  }));
+
+  // ---------- validation ----------
+  const text = (v, label, max = 80) => { const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''; need(s, `${label} est vide.`); need(s.length <= max, `${label} est trop long (${max} caractères maximum).`); return s; };
+  const qty = (v) => { need(Number.isInteger(v) && v >= 1 && v <= 999, 'La quantité doit être entre 1 et 999.'); return v; };
+  const password = (v) => { need(typeof v === 'string' && v.length >= 8 && v.length <= 200, 'Le mot de passe doit faire au moins 8 caractères.'); return v; };
+  const role = (v) => { need(v === 'admin' || v === 'pm', 'Rôle inconnu.'); return v; };
+  const account = (v) => { const s = text(v, 'L’identifiant', 30); need(/^[\p{L}\p{N} ._-]+$/u.test(s), 'L’identifiant ne peut contenir que des lettres, chiffres, espaces, points et tirets.'); return s; };
+  const vehicle = (id) => { const v = one('SELECT * FROM vehicles WHERE id = ?', id); need(v, 'Ce véhicule n’existe plus.', 404); return v; };
+
+  function addVehicle(b) {
+    const c = b.model ? model(b.model) : null;
+    need(!b.model || c, 'Ce modèle est inconnu.');
+    const now = Date.now();
+    const r = run('INSERT INTO vehicles (model, name, qty, created_at, changed_at) VALUES (?,?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), qty(b.qty), now, now);
+    return Number(r.lastInsertRowid);
+  }
+  const listVehicles = () => all(`SELECT v.id, v.model, v.name, v.qty, v.status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
+    FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.created_at DESC, v.id DESC`)
+    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
+
+  // ---------- changements de statut ----------
+  const move = (id, from, set, args, conflict) => {
+    vehicle(id);
+    const r = run(`UPDATE vehicles SET ${set}, changed_at = ? WHERE id = ? AND ${from.sql}`, ...args, Date.now(), id, ...(from.args || []));
+    need(r.changes === 1, conflict, 409);
+  };
+  const actions = {
+    reserve: { do: (id, me) => {
+      const r = run("UPDATE vehicles SET status = 'reserved', user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", me.id, Date.now(), id);
+      if (r.changes === 1) return;
+      const v = vehicle(id);
+      const who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
+      throw new Fail(409, v.user_id === me.id ? 'Tu as déjà réservé ce véhicule.' : `Trop tard, ${who} l’a déjà réservé.`);
+    } },
+    cancel: { do: (id, me) => move(id, { sql: "status = 'reserved' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Cette réservation n’est plus à toi.') },
+    deliver: { do: (id, me) => move(id, { sql: "status = 'reserved' AND user_id = ?", args: [me.id] }, "status = 'delivered'", [], 'Cette réservation n’est plus à toi.') },
+    undeliver: { do: (id, me) => move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'reserved'", [], 'Cette livraison a déjà été traitée.') },
+    release: { admin: true, do: (id) => move(id, { sql: "status IN ('reserved','delivered')" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus réservé.') },
+    refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'reserved'", [], 'Cette livraison a déjà été traitée.') },
+    validate: { admin: true, do: (id) => tx(() => {
+      move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Cette livraison a déjà été traitée.');
+      const v = vehicle(id);
+      run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,?,?)', id, v.user_id, v.name, v.qty, Date.now());
+    }) },
+    unvalidate: { admin: true, do: (id) => tx(() => {
+      move(id, { sql: "status = 'validated'" }, "status = 'delivered'", [], 'Ce véhicule n’est plus validé.');
+      run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
+    }) },
+    // La livraison validée reste comptée, le véhicule redevient à trouver.
+    reopen: { admin: true, do: (id) => move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus validé.') },
+  };
+
+  // ---------- routes ----------
+  const routes = [];
+  const on = (method, path, level, fn) => routes.push({ method, re: new RegExp(`^${path.replace(/:id/g, '(\\d+)').replace(/:side/g, '(front|rear)').replace(/:word/g, '([a-z0-9_-]+)')}$`), level, fn });
+
+  on('POST', '/api/login', 'none', async ({ body, ip, res }) => {
+    const name = typeof body.name === 'string' ? body.name.trim() : '', pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+    const k = `${ip}|${name.toLowerCase().slice(0, 60)}`;
+    need(!perIp.blocked(ip) && !perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
+    // Compté avant le calcul, pour que des essais lancés en parallèle soient freinés aussi.
+    perIp.fail(ip); perAccount.fail(k);
+    const u = one('SELECT * FROM users WHERE name = ? AND active = 1', name);
+    const ok = u ? await checkPassword(pw, u.hash) : await fakeCheck(pw);
+    need(ok, 'Identifiant ou mot de passe incorrect.', 401);
+    perIp.clear(ip); perAccount.clear(k);
+    cookie(res, sess.create(u.id), sess.maxAge);
+    return { id: u.id, name: u.name, role: u.role };
+  });
+  on('POST', '/api/logout', 'none', ({ token, res }) => { sess.drop(token); cookie(res, '', 0); return {}; });
+  on('GET', '/api/me', 'user', ({ me }) => me);
+  on('POST', '/api/password', 'user', async ({ me, body, token, ip }) => {
+    const k = `${ip}|pw${me.id}`;
+    need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
+    password(body.next); perAccount.fail(k);
+    need(await checkPassword(String(body.current ?? '').slice(0, 200), one('SELECT hash FROM users WHERE id = ?', me.id).hash), 'Le mot de passe actuel est incorrect.', 403);
+    perAccount.clear(k);
+    run('UPDATE users SET hash = ? WHERE id = ?', await hashPassword(body.next), me.id);
+    sess.dropUser(me.id, token);
+    return {};
+  });
+
+  on('GET', '/api/vehicles', 'user', ({ url }) => (url.searchParams.get('v') === String(version) ? { version, same: true } : { version, vehicles: listVehicles() }));
+  on('GET', '/api/scores', 'user', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, COALESCE(SUM(d.qty), 0) AS vehicles, MAX(d.validated_at) AS last
+    FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
+    ORDER BY deliveries DESC, vehicles DESC, u.name COLLATE NOCASE`));
+  on('POST', '/api/vehicles/:id/:word', 'user', ({ params: [id, name], me }) => {
+    const a = Object.hasOwn(actions, name) && actions[name];
+    need(a, 'Action inconnue.', 404);
+    need(!a.admin || me.role === 'admin', 'Action réservée aux admins.', 403);
+    a.do(+id, me); bump();
+    return {};
+  });
+
+  on('GET', '/api/catalog', 'admin', ({ url }) => search((url.searchParams.get('q') || '').slice(0, 80)).map(pub));
+  on('GET', '/api/catalog/:word', 'admin', async ({ params: [m], res }) => {
+    const file = await photos.thumb(m);
+    need(file, 'Photo introuvable.', 404);
+    return sendPhoto(res, file);
+  });
+  on('POST', '/api/match', 'admin', ({ body }) => { need(typeof body.text === 'string' && body.text.trim(), 'Colle au moins un nom.'); return matchList(body.text.slice(0, 20000)); });
+  on('POST', '/api/vehicles', 'admin', ({ body }) => {
+    const items = body.items; need(Array.isArray(items) && items.length && items.length <= 200, 'Ajoute entre 1 et 200 véhicules.');
+    const ids = tx(() => items.map((i) => addVehicle(i || {})));
+    bump(); ids.forEach((id) => { photos.queue(id); });
+    return { ids };
+  });
+  on('PATCH', '/api/vehicles/:id', 'admin', ({ params: [id], body }) => {
+    const v = vehicle(+id), name = text(body.name, 'Le nom'), n = qty(body.qty);
+    // Une livraison déjà comptée garde sa quantité : on la corrige avec le véhicule.
+    tx(() => {
+      run('UPDATE vehicles SET name = ?, qty = ? WHERE id = ?', name, n, v.id);
+      if (v.status === 'validated') run('UPDATE deliveries SET name = ?, qty = ? WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', name, n, v.id);
+      if (!v.model && name !== v.name && !v.front && !v.rear) run("UPDATE vehicles SET photos = 'pending', tries = 0 WHERE id = ?", v.id);
+    });
+    bump(); photos.queue(v.id);
+    return {};
+  });
+  on('DELETE', '/api/vehicles/:id', 'admin', ({ params: [id] }) => { vehicle(+id); run('DELETE FROM vehicles WHERE id = ?', +id); bump(); return {}; });
+  on('PUT', '/api/vehicles/:id/photo/:side', 'admin', async ({ params: [id, side], raw, body }) => {
+    vehicle(+id);
+    const file = raw ? await photos.save(raw) : await photos.link(text(body.url, 'Le lien', 2000));
+    run(`UPDATE vehicles SET ${side} = ? WHERE id = ?`, file, +id); bump();
+    return { file };
+  });
+  on('DELETE', '/api/vehicles/:id/photo/:side', 'admin', ({ params: [id, side] }) => {
+    vehicle(+id);
+    run(`UPDATE vehicles SET ${side} = NULL, photos = 'pending', tries = 0 WHERE id = ?`, +id); bump(); photos.queue(+id);
+    return {};
+  });
+
+  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, active FROM users ORDER BY active DESC, role, name COLLATE NOCASE'));
+  on('POST', '/api/users', 'admin', async ({ body }) => {
+    const name = account(body.name), r = role(body.role), hash = await hashPassword(password(body.password));
+    need(!one('SELECT 1 FROM users WHERE name = ?', name), 'Cet identifiant existe déjà.', 409);
+    run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', name, r, hash, Date.now());
+    return {};
+  });
+  on('PATCH', '/api/users/:id', 'admin', async ({ params: [id], body, me }) => {
+    const get = () => { const x = one('SELECT * FROM users WHERE id = ?', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
+    get();
+    if (body.role !== undefined) role(body.role);
+    if (body.active !== undefined) need(typeof body.active === 'boolean', 'État inconnu.');
+    const hash = body.password !== undefined ? await hashPassword(password(body.password)) : null;
+    tx(() => {
+      const u = get(), r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
+      need(u.id !== me.id || (r === 'admin' && active), 'Tu ne peux pas retirer tes propres droits.');
+      run('UPDATE users SET role = ?, active = ?, hash = ? WHERE id = ?', r, active, hash ?? u.hash, u.id);
+      if (!active) run("UPDATE vehicles SET status = 'todo', user_id = NULL, changed_at = ? WHERE user_id = ? AND status = 'reserved'", Date.now(), u.id);
+    });
+    if ((hash || body.active === false) && +id !== me.id) sess.dropUser(+id);
+    bump();
+    return {};
+  });
+  on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
+
+  // ---------- http ----------
+  const SENT = Symbol('sent');
+  function cookie(res, value, maxAge) {
+    res.setHeader('Set-Cookie', `${secure ? '__Host-' : ''}sinners=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
+  }
+  async function sendPhoto(res, file) {
+    const path = join(photos.root, file);
+    const s = await stat(path).catch(() => null);
+    need(s, 'Photo introuvable.', 404);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file).slice(1)], 'Content-Length': s.size, 'Cache-Control': 'private, max-age=31536000, immutable' });
+    createReadStream(path).on('error', () => res.destroy()).pipe(res);
+    return SENT;
+  }
+  async function read(req, max) {
+    const parts = []; let n = 0;
+    for await (const c of req) { n += c.length; if (n > max) throw new Fail(413, 'Fichier trop lourd (8 Mo maximum).'); parts.push(c); }
+    return Buffer.concat(parts);
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://x');
+    const path = url.pathname;
+    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    if (path === '/healthz') { one('SELECT 1'); return json(res, 200, { ok: true }); }
+
+    if (!path.startsWith('/api/') && !path.startsWith('/photos/')) {
+      need(req.method === 'GET' || req.method === 'HEAD', 'Méthode refusée.', 405);
+      const f = files.get(path === '/' ? '/index.html' : path);
+      need(f, 'Page introuvable.', 404);
+      res.setHeader('ETag', f.etag);
+      res.setHeader('Cache-Control', path.startsWith('/fonts/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+      if (req.headers['if-none-match'] === f.etag) { res.writeHead(304); return res.end(); }
+      res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': f.body.length });
+      return res.end(req.method === 'HEAD' ? undefined : f.body);
+    }
+
+    const r = routes.find((x) => x.method === req.method && x.re.test(path));
+    need(r, 'Adresse inconnue.', 404);
+    const token = new RegExp(`(?:^|; )${secure ? '__Host-' : ''}sinners=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
+    const me = sess.user(token);
+    need(r.level === 'none' || me, 'Connecte-toi pour continuer.', 401);
+    need(r.level !== 'admin' || me.role === 'admin', 'Page réservée aux admins.', 403);
+
+    let body = {}, raw = null;
+    if (req.method !== 'GET') {
+      // Les autres sites du même domaine ne doivent pas pouvoir agir à la place de l'utilisateur.
+      const site = req.headers['sec-fetch-site'];
+      need(!site || site === 'same-origin', 'Requête refusée.', 403);
+      const type = req.headers['content-type'] || '';
+      if (type.startsWith('image/')) { need(me?.role === 'admin', 'Action réservée aux admins.', 403); raw = await read(req, MAX_BYTES); }
+      else {
+        need(type.startsWith('application/json'), 'Requête refusée.', 415);
+        try { body = JSON.parse((await read(req, 200_000)).toString() || '{}'); } catch (e) { if (e instanceof Fail) throw e; throw new Fail(400, 'Requête illisible.'); }
+        need(body && typeof body === 'object', 'Requête illisible.');
+      }
+    }
+    // Traefik ajoute l'adresse réelle en dernier.
+    const ip = (req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
+    const out = await r.fn({ req, res, url, params: r.re.exec(path).slice(1), body, raw, me, token, ip });
+    if (out !== SENT) json(res, 200, out);
+  }
+  function json(res, code, data) {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data));
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      const known = e instanceof Fail || e instanceof PhotoError;
+      if (!known) console.error(req.method, req.url.split('?')[0], e);
+      if (res.headersSent) return res.destroy();
+      if (!req.complete) res.setHeader('Connection', 'close');
+      json(res, e instanceof Fail ? e.code : known ? 400 : 500, { error: known ? e.message : 'Erreur du serveur. Réessaie dans un instant.' });
+    });
+  });
+  photos.resume();
+  const timer = setInterval(photos.resume, 20 * 60_000); timer.unref();
+  return { server, db, photos, close: () => { clearInterval(timer); server.close(); server.closeAllConnections(); } };
+}

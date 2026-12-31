@@ -1,0 +1,34 @@
+# Sinners
+
+Liste des véhicules recherchés, partagée avec les PM qui les livrent. Une application Node sans dépendance, base SQLite, photos stockées à côté.
+
+## Lancer en local
+
+```sh
+INSECURE_COOKIE=1 ADMIN_USER=Moi ADMIN_PASSWORD='au moins 8 caractères' node src/server.js
+```
+
+Puis ouvrir http://localhost:3000. Node 22.13 ou plus récent. Tests : `npm test`.
+
+## Variables
+
+| Nom | Rôle |
+|---|---|
+| `ADMIN_USER`, `ADMIN_PASSWORD` | Créent le premier compte admin, seulement si la base est vide. Peuvent être retirées ensuite. |
+| `DATA_DIR` | Base et photos. `/data` dans l'image Docker : **y monter un volume persistant**. |
+| `PORT` | 3000 par défaut. |
+| `INSECURE_COOKIE` | `1` seulement en local, sans HTTPS. |
+
+Le conteneur expose `/healthz` et tourne avec l'utilisateur `node`.
+
+## Photos
+
+`data/catalog.json` contient les modèles GTA V et l'adresse de leurs vues avant et arrière (wiki GTA, puis documentation FiveM). Le site télécharge chaque adresse une seule fois. Un nom absent du catalogue est cherché en direct sur le wiki. En cas de panne, le site réessaie toutes les 20 minutes.
+
+Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider le nouveau fichier.
+
+## Règles
+
+- Une ligne = un véhicule et sa quantité, réservée en entier par une seule personne.
+- Statuts : à trouver → réservé → livré → validé. La validation ajoute une livraison au compteur.
+- Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.

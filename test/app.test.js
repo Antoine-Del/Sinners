@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../src/app.js';
+import { parseLine, matchList, search } from '../src/catalog.js';
+import { isPublic, fetchLink } from '../src/photos.js';
+import { pickPhotos } from '../src/wiki.js';
+
+const png = (n) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(40, n)]);
+
+async function boot(t, opts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'sinners-'));
+  const fetched = [];
+  const app = await createApp({ dir, secure: false, admin: { name: 'Boss', password: 'motdepasse' }, photos: {
+    allowPrivate: true, source: async (u) => { fetched.push(u); return png(fetched.length); }, live: async () => ({ front: null, rear: null }), ...opts } });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  t.after(() => { app.close(); app.db.close(); });
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const client = () => {
+    let cookie = '';
+    return async (method, path, body, headers = {}) => {
+      const raw = Buffer.isBuffer(body);
+      const r = await fetch(base + path, { method, headers: { cookie, ...(method === 'GET' ? {} : { 'content-type': raw ? 'image/png' : 'application/json' }), ...headers }, body: method === 'GET' ? undefined : raw ? body : JSON.stringify(body ?? {}) });
+      const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0];
+      const isJson = r.headers.get('content-type')?.includes('json');
+      return { status: r.status, body: isJson ? await r.json() : await r.arrayBuffer() };
+    };
+  };
+  const login = async (name, password = 'motdepasse') => { const c = client(); assert.equal((await c('POST', '/api/login', { name, password })).status, 200); return c; };
+  const admin = await login('Boss');
+  for (const n of ['Lea', 'Tom']) assert.equal((await admin('POST', '/api/users', { name: n, role: 'pm', password: 'motdepasse' })).status, 200);
+  const list = async (c = admin) => (await c('GET', '/api/vehicles')).body.vehicles;
+  return { app, dir, base, client, login, admin, list, fetched };
+}
+
+test('réservation : un seul gagnant, puis livraison, validation et compteur', async (t) => {
+  const { admin, login, list } = await boot(t);
+  const [lea, tom] = [await login('lea'), await login('Tom')];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 3 }] })).body.ids[0];
+  const both = await Promise.all([lea('POST', `/api/vehicles/${id}/reserve`), tom('POST', `/api/vehicles/${id}/reserve`)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  const [win, lose] = both[0].status === 200 ? [lea, tom] : [tom, lea];
+  for (const a of ['cancel', 'deliver']) assert.equal((await lose('POST', `/api/vehicles/${id}/${a}`)).status, 409);
+  assert.equal((await win('POST', `/api/vehicles/${id}/cancel`)).status, 200);
+  assert.equal((await win('POST', `/api/vehicles/${id}/reserve`)).status, 200);
+  assert.equal((await win('POST', `/api/vehicles/${id}/deliver`)).status, 200);
+  for (const a of ['validate', 'release', 'refuse']) assert.equal((await win('POST', `/api/vehicles/${id}/${a}`)).status, 403);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 200);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 409);
+  const top = async () => (await lea('GET', '/api/scores')).body[0];
+  assert.equal((await top()).deliveries, 1); assert.equal((await top()).vehicles, 3);
+  await admin('POST', `/api/vehicles/${id}/unvalidate`); assert.equal((await top()).deliveries, 0);
+  await admin('POST', `/api/vehicles/${id}/validate`);
+  await admin('POST', `/api/vehicles/${id}/reopen`);
+  assert.equal((await list())[0].status, 'todo'); assert.equal((await top()).deliveries, 1);
+  await admin('DELETE', `/api/vehicles/${id}`); assert.equal((await top()).deliveries, 1);
+});
+
+test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
+  const { client, login, admin, base } = await boot(t);
+  const anon = client(), lea = await login('Lea');
+  for (const p of ['/api/vehicles', '/api/me', '/api/scores', `/photos/${'a'.repeat(32)}.png`]) assert.equal((await anon('GET', p)).status, 401);
+  const id = (await admin('POST', '/api/vehicles', { items: [{ name: 'Moddée', qty: 1 }] })).body.ids[0];
+  for (const [m, p] of [['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['POST', '/api/vehicles'], ['POST', '/api/match'], ['PATCH', `/api/vehicles/${id}`], ['DELETE', `/api/vehicles/${id}`], ['PUT', `/api/vehicles/${id}/photo/front`], ['GET', '/api/catalog?q=a']]) assert.equal((await lea(m, p)).status, 403, `${m} ${p}`);
+  assert.equal((await admin('DELETE', `/api/vehicles/${id}`, {}, { 'sec-fetch-site': 'same-site' })).status, 403);
+  assert.equal((await fetch(`${base}/../src/app.js`)).status, 404);
+});
+
+test('comptes : désactivation, mots de passe et essais limités', async (t) => {
+  const { admin, login, client, list } = await boot(t);
+  const lea = await login('Lea');
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan', qty: 1 }] })).body.ids[0];
+  await lea('POST', `/api/vehicles/${id}/reserve`);
+  const uid = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
+  assert.equal((await admin('PATCH', `/api/users/${uid}`, { active: false })).status, 200);
+  assert.equal((await lea('GET', '/api/me')).status, 401);
+  assert.equal((await list())[0].status, 'todo');
+  assert.equal((await admin('PATCH', '/api/users/1', { role: 'pm' })).status, 400);
+  assert.equal((await admin('POST', '/api/users', { name: 'TOM', role: 'pm', password: 'motdepasse' })).status, 409);
+  const tom = await login('Tom');
+  assert.equal((await tom('POST', '/api/password', { current: 'faux', next: 'nouveau-mdp' })).status, 403);
+  assert.equal((await tom('POST', '/api/password', { current: 'motdepasse', next: 'nouveau-mdp' })).status, 200);
+  await login('Tom', 'nouveau-mdp');
+  const bad = client(), codes = [];
+  for (let i = 0; i < 9; i++) codes.push((await bad('POST', '/api/login', { name: 'Tom', password: 'x' })).status);
+  assert.deepEqual([codes[0], codes[8]], [401, 429]);
+});
+
+test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {
+  const { app, admin, list, fetched, dir } = await boot(t);
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 1 }, { model: 'adder', qty: 2 }, { name: 'Bmw M4 moddée', qty: 1 }] });
+  await admin('GET', '/api/catalog/adder');
+  await app.photos.idle();
+  assert.equal(fetched.length, 2); assert.equal(new Set(fetched).size, 2);
+  const [mod, a, b] = await list();
+  assert.ok(a.front && a.rear && a.front === b.front);
+  assert.deepEqual([mod.front, mod.rear, mod.photos], [null, null, 'done']);
+  assert.equal((await admin('GET', `/photos/${a.front}`)).status, 200);
+  assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/front`, png(99))).status, 200);
+  assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/rear`, Buffer.from('<svg onload=alert(1)></svg>....'))).status, 400);
+  const site = http.createServer((q, r) => { if (q.url === '/r') { r.writeHead(302, { location: '/i.png' }); r.end(); } else r.end(png(77)); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r)); t.after(() => site.close());
+  assert.equal((await admin('PUT', `/api/vehicles/${mod.id}/photo/rear`, { url: `http://127.0.0.1:${site.address().port}/r` })).status, 200);
+  const m = (await list()).find((v) => v.id === mod.id);
+  assert.ok(m.front && m.rear); assert.equal(readdirSync(join(dir, 'photos')).length, 4);
+});
+
+test('photos : panne passagère réessayée, photo disparue remplacée par celle de FiveM', async (t) => {
+  let down = true;
+  const { app, admin, list } = await boot(t, { source: async (u) => {
+    if (u.includes('wikia')) throw Object.assign(new Error('photo 404'), { gone: true });
+    if (down) throw new Error('réseau');
+    return png(5);
+  } });
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 1 }] });
+  await app.photos.idle(); assert.equal((await list())[0].photos, 'pending');
+  down = false; app.photos.resume(); await app.photos.idle();
+  const [v] = await list(); assert.ok(v.front); assert.equal(v.rear, null); assert.equal(v.photos, 'done');
+});
+
+test('liens : le réseau interne est inaccessible', async () => {
+  for (const ip of ['127.0.0.1', '10.0.0.5', '172.17.0.1', '192.168.1.1', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fd00::1', '64:ff9b::7f00:1']) assert.equal(isPublic(ip), false, ip);
+  for (const ip of ['82.165.111.80', '2606:4700::1111']) assert.equal(isPublic(ip), true, ip);
+  for (const u of ['http://localhost/x.png', 'http://127.0.0.1/', 'http://2130706433/', 'http://[::1]/', 'file:///etc/passwd']) await assert.rejects(fetchLink(u));
+});
+
+test('liste collée et recherche', () => {
+  const cases = { 'Sultan x2': ['Sultan', 2], '2x Adder': ['Adder', 2], '3 T20': ['T20', 3], '- Elegy RH8': ['Elegy RH8', 1], '811': ['811', 1], '1. Kuruma': ['Kuruma', 1], 'Zentorno (4)': ['Zentorno', 4], 'Bati 801': ['Bati 801', 1], 'Banshee : 2': ['Banshee', 2], '190z': ['190z', 1], 'Kuruma - 3': ['Kuruma', 3], 'Sultan 2': ['Sultan', 2], 'x2 Sultan': ['Sultan', 2], 'BMW M4': ['BMW M4', 1], 'Audi RS 6': ['Audi RS 6', 1] };
+  for (const [line, [name, qty]] of Object.entries(cases)) assert.deepEqual(parseLine(line), { name, qty }, line);
+  const r = matchList('sultan rs\nadder, T20\n\nZentorrno\nbmw m4 comp');
+  assert.deepEqual(r.map((x) => [x.options[0]?.model, x.sure]), [['sultanrs', true], ['adder', true], ['t20', true], ['zentorno', false], [undefined, false]]);
+  assert.equal(search('elegy2')[0].n, 'Elegy RH8'); assert.equal(search('truffade add')[0].m, 'adder');
+});
+
+test('wiki : la bonne voiture et la bonne vue', () => {
+  const p = pickPhotos(['File:Manchez-GTAO-front.png', 'File:Sanchez-GTAV-RearQuarter.png', 'File:Sanchez-GTAIV-front.png', 'File:Sanchez-GTAV-front-Atomic.png', 'File:Sanchez-GTAV-FrontQuarter.png', 'File:Sanchez-GTAV-FrontBumpers-Stock.png'], 'Sanchez');
+  assert.deepEqual([p.front[0], p.rear[0]], ['File:Sanchez-GTAV-FrontQuarter.png', 'File:Sanchez-GTAV-RearQuarter.png']);
+  assert.ok(!p.front.includes('File:Manchez-GTAO-front.png'));
+});

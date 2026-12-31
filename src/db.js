@@ -1,0 +1,53 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function openDb(dir) {
+  mkdirSync(join(dir, 'photos'), { recursive: true });
+  const db = new DatabaseSync(join(dir, 'sinners.db'));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      role TEXT NOT NULL CHECK (role IN ('admin','pm')),
+      hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vehicles (
+      id INTEGER PRIMARY KEY,
+      model TEXT,
+      name TEXT NOT NULL,
+      qty INTEGER NOT NULL DEFAULT 1 CHECK (qty BETWEEN 1 AND 999),
+      status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','reserved','delivered','validated')),
+      user_id INTEGER REFERENCES users(id),
+      front TEXT,
+      rear TEXT,
+      photos TEXT NOT NULL DEFAULT 'pending' CHECK (photos IN ('pending','done')),
+      tries INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      changed_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS deliveries (
+      id INTEGER PRIMARY KEY,
+      vehicle_id INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL,
+      qty INTEGER NOT NULL,
+      validated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS downloads (
+      url TEXT PRIMARY KEY,
+      file TEXT NOT NULL
+    );
+  `);
+  return db;
+}
