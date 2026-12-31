@@ -39,4 +39,4 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Étapes : à trouver → trouvé → à payer (validé par un admin) → payé. La validation ajoute un véhicule au compteur. Un PM ne voit que ses propres véhicules dans « À payer » et « Payé ».
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.
-- Stock (super admin seulement, vérifié par le serveur) : des appartements, avec leur argent et leur plafond, et des items découpés en étapes. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Items, étapes, prix de vente et appartements se gèrent dans Réglages.
+- Stock (tous les comptes voient et modifient les quantités) : des appartements, avec leur argent et leur plafond, et des items découpés en étapes. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Items, étapes, prix de vente et appartements se gèrent dans Réglages, par le super admin seulement (vérifié par le serveur).

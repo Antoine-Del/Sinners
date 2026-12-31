@@ -1,5 +1,5 @@
-// Page « Stock » et ses réglages, pour le super admin. Les outils communs viennent d'app.js.
-export function stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton }) {
+// Page « Stock » et ses réglages (super admin). Les outils communs viennent d'app.js.
+export function stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss }) {
   const nf = (n) => n.toLocaleString('fr-FR');
   // « 1 pochon », « 3 pochons » : les étapes sont saisies au pluriel, un seul mot perd son « s ».
   const label = (n, unit) => (n > 1 ? unit : unit.replace(/^(\S+)s$/, '$1')).toLowerCase();
@@ -20,7 +20,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     function draw(data) {
       const { items, places } = data;
       if (!items.some((i) => i.id === only)) only = null;
-      if (!places.length) return box.replaceChildren(h('div.empty', h('h2', 'Aucun appartement'), h('p', 'Ajoute tes appartements et tes items dans ', h('a', { href: '#reglages' }, 'Réglages'), '.')));
+      if (!places.length) return box.replaceChildren(h('div.empty', h('h2', 'Aucun appartement'), isBoss() ? h('p', 'Ajoute tes appartements et tes items dans ', h('a', { href: '#reglages' }, 'Réglages'), '.') : h('p', 'Le stock n’est pas encore rempli.')));
       const total = (u, set = 'stock') => sum(places, (p) => p[set][u.id] || 0);
       const units = items.flatMap((i) => i.units), held = units.filter((u) => total(u)), missing = held.filter((u) => u.price === null).length;
       const cash = sum(places, (p) => p.cash), max = sum(places, (p) => p.max || 0);
@@ -30,8 +30,8 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
       box.replaceChildren(
         h('div.sums',
           h('div', h('p.muted.tag', sign('cash'), 'Argent'), h('p.sum', money(cash)), max > 0 && h('p.muted', `sur ${money(max)}`)),
-          h('div', h('p.muted', 'Valeur marchande'), (!held.length || missing < held.length) && h('p.sum', money(sum(held, (u) => total(u) * (u.price || 0)))),
-            missing ? h('p.muted', `${missing} prix à mettre dans `, h('a', { href: '#reglages' }, 'Réglages')) : h('p.muted', 'Hors réserve'))),
+          (isBoss() || !held.length || missing < held.length) && h('div', h('p.muted', 'Valeur marchande'), (!held.length || missing < held.length) && h('p.sum', money(sum(held, (u) => total(u) * (u.price || 0)))),
+            missing ? h('p.muted', `${missing} prix ${isBoss() ? 'à mettre dans ' : `manquant${missing > 1 ? 's' : ''}`}`, isBoss() && h('a', { href: '#reglages' }, 'Réglages')) : h('p.muted', 'Hors réserve'))),
         h('div.totals', { role: 'group', 'aria-label': 'Stock total, filtrer par item' }, items.map((i) => h('button', { type: 'button', 'data-item': i.id, 'aria-pressed': String(i.id === only), onclick: () => pick(i.id) },
           h('b.tag', sign(i.icon), i.name),
           h('span.steps', i.units.map((u) => { const n = total(u); return h(n ? 'span' : 'span.zero', h('strong', nf(n)), ` ${label(n, u.name)}`); })),
