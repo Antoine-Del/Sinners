@@ -20,7 +20,7 @@ function h(tag, props, ...kids) {
 }
 function icon(id, cls = 'i') {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', `#i-${id}`); s.append(u);
+  s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', id.includes('-') ? `#${id}` : `#i-${id}`); s.append(u);
   return s;
 }
 const plural = (n, s) => `${n} ${s}${n > 1 ? 's' : ''}`;
@@ -70,6 +70,10 @@ function stepper(value, label = 'Quantité') {
 const field = (label, input, hint) => { input.id ||= `f${Math.random().toString(36).slice(2)}`; return h('div.field', h('label', { htmlFor: input.id }, label), input, hint && h('p.hint', hint)); };
 const noPhoto = (msg) => h('div.none', icon('car'), msg && h('span', msg));
 
+// ---------- marque ----------
+const mark = () => h('span.word', 'Sinners');
+const fullLogo = () => h('span.word', 'Sinners');
+
 // ---------- connexion ----------
 function loginView() {
   const name = h('input', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, required: true });
@@ -78,11 +82,11 @@ function loginView() {
   $app.replaceChildren(h('main.login', h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
     me = await api('POST', '/api/login', { name: name.value, password: pw.value });
     tab = 'todo'; query = ''; location.hash = ''; render();
-  }, err); } }, h('h1.wordmark', 'Sinners'), h('p.muted', 'La liste des véhicules recherchés.'), field('Identifiant', name), field('Mot de passe', pw), err, go)));
+  }, err); } }, h('h1.brand', fullLogo()), field('Identifiant', name), field('Mot de passe', pw), err, go)));
 }
 
 // ---------- structure ----------
-const pages = { '': ['Véhicules', listView], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView] };
+const pages = { '': ['Véhicules', listView, 'list'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'] };
 function render() {
   clearTimeout(timer);
   if (!me) return loginView();
@@ -90,12 +94,14 @@ function render() {
   if (!Object.hasOwn(pages, page) || (page === 'comptes' && me.role !== 'admin')) page = '';
   const links = Object.entries(pages).filter(([k]) => k !== 'comptes' || me.role === 'admin');
   const main = h('main');
-  $app.replaceChildren(h('header.top', h('div', h('span.wordmark', 'Sinners'),
-    h('nav', { 'aria-label': 'Pages' }, links.map(([k, [label]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, label))),
-    h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user')))), main);
+  $app.replaceChildren(h('header.top', h('span.brand', mark()),
+    h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
+    h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
 }
+const heading = (text, action) => h('div.title', h('h1', text), action);
+const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
 function accountDialog() {
   const d = dialog(me.name);
   const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true }), next = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
@@ -117,8 +123,7 @@ function listView(main) {
   cards = new Map();
   $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
   $grid = h('div.grid');
-  main.append(h('h1', { hidden: true }, 'Véhicules'));
-  if (me.role === 'admin') main.append(addPanel());
+  main.append(heading('Véhicules', me.role === 'admin' && plusButton('Ajouter', addDialog)));
   main.append(h('div.tools', $tabs, h('div.find', icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher dans la liste', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }))), $grid);
   if (vehicles) draw(); else $grid.append(...[1, 2, 3].map(() => h('div.skeleton')));
   refresh();
@@ -156,7 +161,7 @@ function draw() {
 }
 function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
-    : !vehicles.length ? ['La liste est vide', me.role === 'admin' ? 'Tape un nom ci-dessus pour ajouter le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
+    : !vehicles.length ? ['La liste est vide', me.role === 'admin' ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
       : { todo: ['Tout est pris', 'Aucun véhicule à trouver pour le moment.'], mine: ['Rien en cours pour toi', 'Réserve un véhicule dans « À trouver ».'], reserved: ['Aucune réservation', 'Les véhicules réservés apparaissent ici.'], delivered: ['Aucune livraison à valider', 'Les véhicules livrés attendent ici la validation d’un admin.'], validated: ['Rien de validé', 'Les livraisons validées apparaissent ici.'] }[tab];
   return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
 }
@@ -165,28 +170,50 @@ const DONE = { reserve: 'Réservé pour toi.', cancel: 'Réservation annulée.',
 const act = (v, name) => (e) => busy(e.currentTarget, async () => {
   try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); } finally { await refresh(); }
 });
+/** Un seul bouton par carte ; le reste est dans le menu « … ». */
+function choices(v) {
+  const own = v.userId === me.id, admin = me.role === 'admin', more = [];
+  let main = null;
+  if (v.status === 'todo') main = ['Réserver', 'reserve', 'main'];
+  if (v.status === 'reserved') {
+    if (own) { main = ['Déclarer livré', 'deliver', 'main']; more.push(['Annuler ma réservation', 'cancel']); } else if (admin) main = ['Libérer', 'release', ''];
+  }
+  if (v.status === 'delivered') {
+    if (admin) { main = ['Valider la livraison', 'validate', 'main']; more.push(['Refuser la livraison', 'refuse'], ['Libérer le véhicule', 'release']); }
+    if (own) more.push(['Pas encore livré', 'undeliver']);
+  }
+  if (v.status === 'validated' && admin) more.push(['Remettre à trouver', 'reopen'], ['Annuler la validation', 'unvalidate']);
+  return { main, more };
+}
+function menu(v, more) {
+  const d = dialog(v.name);
+  const go = (name) => (e) => busy(e.currentTarget, async () => { try { await api('POST', `/api/vehicles/${v.id}/${name}`); d.close(); toast(DONE[name]); } finally { await refresh(); } });
+  d.append(h('div.menu', more.map(([label, name]) => button(label, '', go(name))),
+    me.role === 'admin' && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
+}
 function card(v) {
-  const own = v.userId === me.id, admin = me.role === 'admin';
-  const acts = [];
-  if (v.status === 'todo') acts.push(['Réserver', 'main', 'reserve']);
-  if (v.status === 'reserved' && own) acts.push(['Annuler', '', 'cancel'], ['Déclarer livré', 'main', 'deliver']);
-  if (v.status === 'reserved' && !own && admin) acts.push(['Libérer', '', 'release']);
-  if (v.status === 'delivered' && admin) acts.push(['Refuser', '', 'refuse'], ['Valider', 'main', 'validate']);
-  if (v.status === 'delivered' && !admin && own) acts.push(['Pas encore livré', '', 'undeliver']);
-  if (v.status === 'validated' && admin) acts.push(['Annuler la validation', '', 'unvalidate'], ['Rechercher à nouveau', '', 'reopen']);
-  const who = v.status === 'todo' ? '' : own ? ' par toi' : v.user ? ` par ${v.user}` : '';
+  const { main, more } = choices(v);
+  const who = v.status === 'todo' ? '' : v.userId === me.id ? ' par toi' : v.user ? ` par ${v.user}` : '';
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
-  return h('article.v', { 'data-s': v.status },
-    shots.length
-      ? h('button.shots', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' }), h('figcaption', label))),
-        shots.length < 2 && noPhoto(v.photos === 'pending' ? 'Recherche…' : v.front ? 'Pas de vue arrière' : 'Pas de vue avant'))
-      : h('div.shots', noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo')),
+  const box = h('div.shot');
+  const img = ([label, f]) => h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' });
+  // La petite photo passe en grand quand on la touche.
+  const paint = (i, focus) => {
+    const other = shots[1 - i];
+    const inset = other && h('button.inset', { type: 'button', 'aria-label': `Voir la vue ${other[0].toLowerCase()} de ${v.name}`, onclick: () => paint(1 - i, true) }, img(other));
+    box.replaceChildren(...[
+      shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'),
+      shots.length && h('span.cap', shots[i][0]), inset,
+      (more.length || me.role === 'admin') && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))].filter(Boolean));
+    if (focus) inset.focus({ preventScroll: true });
+  };
+  paint(0);
+  return h('article.v', { 'data-s': v.status }, box,
     h('div.body',
       h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé')),
-        h('span.qty', { 'aria-label': `Quantité : ${v.qty}` }, `×${v.qty}`),
-        admin && h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Modifier ${v.name}`, onclick: () => editDialog(v) }, icon('edit'))),
-      h('p.state', STATES[v.status] + who),
-      acts.length ? h('div.acts', acts.map(([label, cls, name]) => button(label, cls, act(v, name)))) : null));
+        h('span.qty', { role: 'img', 'aria-label': `Quantité : ${v.qty}` }, h('small', '×'), String(v.qty))),
+      h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
+      main && button(main[0], main[2], act(v, main[1]))));
 }
 function lightbox(v, shots) {
   dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
@@ -202,10 +229,11 @@ function thumb(model) {
 const subtitle = (o) => [o.brand, o.cls, o.model].filter(Boolean).join(' · ');
 const listed = (model, name) => vehicles?.some((v) => v.status !== 'validated' && (model ? v.model === model : !v.model && fold(v.name) === fold(name)));
 
-function addPanel() {
+function addDialog() {
+  const d = dialog('Ajouter un véhicule');
   let options = [], at = 0, chosen = null, seq = 0, wait;
   const step = stepper(1);
-  const list = h('ul.list', { id: 'suggestions', role: 'listbox', 'aria-label': 'Véhicules proposés', hidden: true });
+  const list = h('ul.sugg', { id: 'suggestions', role: 'listbox', 'aria-label': 'Véhicules proposés', hidden: true });
   const input = h('input', { id: 'add', placeholder: 'Tape un nom, par exemple Sultan', autocomplete: 'off', spellcheck: false, maxLength: 80, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'suggestions', 'aria-autocomplete': 'list' });
   const go = button('Ajouter', 'main', () => save(), { disabled: true });
   const hint = h('p.hint', { hidden: true });
@@ -230,12 +258,10 @@ function addPanel() {
     }, 160);
   });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') open(false);
+    if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); open(false); }
     if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden) pick(options[at]); else if (chosen) save(); }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && options.length && !list.hidden) { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length; mark(); }
   });
-  input.addEventListener('blur', () => open(false));
-  input.addEventListener('focus', () => { if (!chosen && options.length && input.value.trim()) open(true); });
   const save = () => chosen && busy(go, async () => {
     const o = chosen;
     await api('POST', '/api/vehicles', { items: [{ model: o.model, name: o.name, qty: step.get() }] });
@@ -243,8 +269,10 @@ function addPanel() {
     if (tab !== 'all') tab = 'todo';
     await refresh();
   }).then(() => { go.disabled = !chosen; });
-  return h('section.add', h('label', { htmlFor: 'add' }, 'Ajouter un véhicule'),
-    h('div.row', h('div.combo', input, list), step.el, go, button('Coller une liste', '', pasteDialog)), hint);
+  step.input.id = 'qty';
+  d.append(input, hint, list, h('div.amount', h('label', { htmlFor: 'qty' }, 'Quantité'), step.el),
+    h('footer', button('Coller une liste', '', () => { d.close(); pasteDialog(); }), go));
+  input.setAttribute('aria-label', 'Nom du véhicule'); input.focus();
 }
 
 function pasteDialog() {
@@ -319,7 +347,7 @@ function editDialog(v) {
 // ---------- compteur ----------
 async function scoresView(main) {
   const box = h('div', h('div.skeleton'));
-  main.append(h('div.narrow', h('h1', 'Livraisons validées'), box));
+  main.append(h('div.narrow', heading('Livraisons validées'), box));
   try {
     const rows = await api('GET', '/api/scores');
     box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernière le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucune livraison validée')),
@@ -331,28 +359,32 @@ async function scoresView(main) {
 // ---------- comptes ----------
 const roles = (value) => h('select', { value }, h('option', { value: 'pm', selected: value !== 'admin' }, 'PM'), h('option', { value: 'admin', selected: value === 'admin' }, 'Admin'));
 function usersView(main) {
-  const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
-  const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
-  const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
   const box = h('div', h('div.skeleton'));
-  main.append(h('div.narrow', h('h1', 'Comptes'),
-    h('form.panel', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); toast(`Compte ${name.value.trim()} créé.`); name.value = pw.value = ''; await load(); }, err); } },
-      h('h2', 'Nouveau compte'), h('div.cols', field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), field('Rôle', role)), err, go), box));
+  main.append(h('div.narrow', heading('Comptes', plusButton('Créer', () => newUserDialog(load))), box));
   async function load() {
     try {
       const list = await api('GET', '/api/users');
       box.replaceChildren(h('ul.rows', list.map((u) => h('li', h('span.who', { className: u.active ? 'who' : 'who off' }, u.name, u.id === me.id && ' (toi)', h('small', (u.role === 'admin' ? 'Admin' : 'PM') + (u.active ? '' : ', désactivé'))),
-        u.id === me.id ? null : h('div.btns', button('Modifier', '', () => userDialog(u, load)),
-          button(u.active ? 'Désactiver' : 'Réactiver', '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await load(); })))))));
+        u.id !== me.id && button('Modifier', '', () => userDialog(u, load), { 'aria-label': `Modifier ${u.name}` })))));
     } catch (e) { box.replaceChildren(h('p.error', e.message)); }
   }
   load();
+}
+function newUserDialog(done) {
+  const d = dialog('Nouveau compte');
+  const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
+  const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
+  const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done(); }, err); } },
+    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), field('Rôle', role), err, h('footer', go)));
+  name.focus();
 }
 function userDialog(u, done) {
   const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { role: role.value, ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
-    field('Rôle', role), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err, h('footer', go)));
+    field('Rôle', role), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
+    h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go)));
 }
 
 // ---------- démarrage ----------
