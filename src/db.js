@@ -49,5 +49,12 @@ export function openDb(dir) {
       file TEXT NOT NULL
     );
   `);
+  // Le super admin est le premier compte admin créé. Lui seul nomme et retire les admins.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'super')) {
+    db.exec(`BEGIN;
+      ALTER TABLE users ADD COLUMN super INTEGER NOT NULL DEFAULT 0;
+      UPDATE users SET super = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin');
+      COMMIT;`);
+  }
   return db;
 }

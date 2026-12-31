@@ -1,6 +1,11 @@
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
+// « Vue Petite Main » : un admin voit le site comme un PM, jusqu'à ce qu'il revienne.
+let cards = new Map();
+let asPm = sessionStorage.getItem('vue-pm') === '1';
+const isAdmin = () => me.role === 'admin' && !asPm;
+function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (location.hash === '#comptes') history.replaceState(null, '', '#'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
 
 // ---------- outils ----------
 /** h('div.classe', {attributs}, enfants) : le texte passe toujours par textContent. */
@@ -81,7 +86,7 @@ function loginView() {
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Se connecter');
   $app.replaceChildren(h('main.login', h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
     me = await api('POST', '/api/login', { name: name.value, password: pw.value });
-    tab = 'todo'; query = ''; location.hash = ''; render();
+    tab = 'todo'; query = ''; asPm = false; sessionStorage.removeItem('vue-pm'); location.hash = ''; render();
   }, err); } }, h('h1.brand', fullLogo()), field('Identifiant', name), field('Mot de passe', pw), err, go)));
 }
 
@@ -91,11 +96,12 @@ function render() {
   clearTimeout(timer);
   if (!me) return loginView();
   let page = location.hash.slice(1);
-  if (!Object.hasOwn(pages, page) || (page === 'comptes' && me.role !== 'admin')) page = '';
-  const links = Object.entries(pages).filter(([k]) => k !== 'comptes' || me.role === 'admin');
+  if (!Object.hasOwn(pages, page) || (page === 'comptes' && !isAdmin())) page = '';
+  const links = Object.entries(pages).filter(([k]) => k !== 'comptes' || isAdmin());
   const main = h('main');
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
     h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
+    me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main'),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
@@ -117,13 +123,13 @@ const STATES = { todo: 'À trouver', reserved: 'Réservé', delivered: 'Livré',
 const TABS = [['todo', 'À trouver'], ['mine', 'À moi'], ['reserved', 'Réservés'], ['delivered', 'Livrés'], ['validated', 'Validés'], ['all', 'Tout']];
 const mine = (v) => v.userId === me.id && (v.status === 'reserved' || v.status === 'delivered');
 const inTab = (v, t) => (t === 'all' ? true : t === 'mine' ? mine(v) : v.status === t);
-let $tabs, $grid, cards = new Map();
+let $tabs, $grid;
 
 function listView(main) {
   cards = new Map();
   $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
   $grid = h('div.grid');
-  main.append(heading('Véhicules', me.role === 'admin' && plusButton('Ajouter', addDialog)));
+  main.append(heading('Véhicules', isAdmin() && plusButton('Ajouter', addDialog)));
   main.append(h('div.tools', $tabs, h('div.find', icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher dans la liste', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }))), $grid);
   if (vehicles) draw(); else $grid.append(...[1, 2, 3].map(() => h('div.skeleton')));
   refresh();
@@ -161,7 +167,7 @@ function draw() {
 }
 function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
-    : !vehicles.length ? ['La liste est vide', me.role === 'admin' ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
+    : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
       : { todo: ['Tout est pris', 'Aucun véhicule à trouver pour le moment.'], mine: ['Rien en cours pour toi', 'Réserve un véhicule dans « À trouver ».'], reserved: ['Aucune réservation', 'Les véhicules réservés apparaissent ici.'], delivered: ['Aucune livraison à valider', 'Les véhicules livrés attendent ici la validation d’un admin.'], validated: ['Rien de validé', 'Les livraisons validées apparaissent ici.'] }[tab];
   return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
 }
@@ -172,7 +178,7 @@ const act = (v, name) => (e) => busy(e.currentTarget, async () => {
 });
 /** Un seul bouton par carte ; le reste est dans le menu « … ». */
 function choices(v) {
-  const own = v.userId === me.id, admin = me.role === 'admin', more = [];
+  const own = v.userId === me.id, admin = isAdmin(), more = [];
   let main = null;
   if (v.status === 'todo') main = ['Réserver', 'reserve', 'main'];
   if (v.status === 'reserved') {
@@ -189,7 +195,7 @@ function menu(v, more) {
   const d = dialog(v.name);
   const go = (name) => (e) => busy(e.currentTarget, async () => { try { await api('POST', `/api/vehicles/${v.id}/${name}`); d.close(); toast(DONE[name]); } finally { await refresh(); } });
   d.append(h('div.menu', more.map(([label, name]) => button(label, '', go(name))),
-    me.role === 'admin' && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
+    isAdmin() && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
 }
 function card(v) {
   const { main, more } = choices(v);
@@ -204,7 +210,7 @@ function card(v) {
     box.replaceChildren(...[
       shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'),
       shots.length && h('span.cap', shots[i][0]), inset,
-      (more.length || me.role === 'admin') && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))].filter(Boolean));
+      (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))].filter(Boolean));
     if (focus) inset.focus({ preventScroll: true });
   };
   paint(0);
@@ -364,8 +370,8 @@ function usersView(main) {
   async function load() {
     try {
       const list = await api('GET', '/api/users');
-      box.replaceChildren(h('ul.rows', list.map((u) => h('li', h('span.who', { className: u.active ? 'who' : 'who off' }, u.name, u.id === me.id && ' (toi)', h('small', (u.role === 'admin' ? 'Admin' : 'PM') + (u.active ? '' : ', désactivé'))),
-        u.id !== me.id && button('Modifier', '', () => userDialog(u, load), { 'aria-label': `Modifier ${u.name}` })))));
+      box.replaceChildren(h('ul.rows', list.map((u) => h('li', h('span.who', { className: u.active ? 'who' : 'who off' }, u.name, u.id === me.id && ' (toi)', h('small', (u.super ? 'Super admin' : u.role === 'admin' ? 'Admin' : 'PM') + (u.active ? '' : ', désactivé'))),
+        u.id !== me.id && !u.super && (me.super || u.role === 'pm') && button('Modifier', '', () => userDialog(u, load), { 'aria-label': `Modifier ${u.name}` })))));
     } catch (e) { box.replaceChildren(h('p.error', e.message)); }
   }
   load();
@@ -376,14 +382,14 @@ function newUserDialog(done) {
   const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
   const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done(); }, err); } },
-    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), field('Rôle', role), err, h('footer', go)));
+    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), me.super && field('Rôle', role, 'Un admin gère la liste, les livraisons et les comptes PM.'), err, h('footer', go)));
   name.focus();
 }
 function userDialog(u, done) {
   const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
-  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { role: role.value, ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
-    field('Rôle', role), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
+    me.super && field('Rôle', role, 'Un admin gère la liste, les livraisons et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
     h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go)));
 }
 

@@ -17,6 +17,7 @@ const HEADERS = {
 };
 
 class Fail extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 
 export async function createApp({ dir, admin, secure = true, photos: photoOpts = {} }) {
@@ -32,7 +33,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
   const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
   if (!one('SELECT 1 FROM users') && admin?.name && admin?.password) {
-    run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', admin.name, 'admin', await hashPassword(admin.password), Date.now());
+    run('INSERT INTO users (name, role, super, hash, created_at) VALUES (?,?,1,?,?)', admin.name, 'admin', await hashPassword(admin.password), Date.now());
     console.log('Premier compte admin créé.');
   }
 
@@ -107,7 +108,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     need(ok, 'Identifiant ou mot de passe incorrect.', 401);
     perIp.clear(ip); perAccount.clear(k);
     cookie(res, sess.create(u.id), sess.maxAge);
-    return { id: u.id, name: u.name, role: u.role };
+    return { id: u.id, name: u.name, role: u.role, super: u.super };
   });
   on('POST', '/api/logout', 'none', ({ token, res }) => { sess.drop(token); cookie(res, '', 0); return {}; });
   on('GET', '/api/me', 'user', ({ me }) => me);
@@ -171,21 +172,30 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return {};
   });
 
-  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, active FROM users ORDER BY active DESC, role, name COLLATE NOCASE'));
-  on('POST', '/api/users', 'admin', async ({ body }) => {
-    const name = account(body.name), r = role(body.role), hash = await hashPassword(password(body.password));
+  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, super, active FROM users ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
+  on('POST', '/api/users', 'admin', async ({ body, me }) => {
+    const name = account(body.name), r = role(body.role);
+    need(r === 'pm' || me.super, ONLY_SUPER, 403);
+    const hash = await hashPassword(password(body.password));
     need(!one('SELECT 1 FROM users WHERE name = ?', name), 'Cet identifiant existe déjà.', 409);
     run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', name, r, hash, Date.now());
     return {};
   });
   on('PATCH', '/api/users/:id', 'admin', async ({ params: [id], body, me }) => {
     const get = () => { const x = one('SELECT * FROM users WHERE id = ?', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
-    get();
+    // Vérifié avant et après le calcul du mot de passe : le rôle peut changer entre les deux.
+    const allowed = (x) => {
+      const boss = one('SELECT super FROM users WHERE id = ?', me.id)?.super;
+      need(!x.super || x.id === me.id, 'Le compte du super admin ne peut pas être modifié.', 403);
+      need(boss || x.id === me.id || (x.role === 'pm' && body.role !== 'admin'), ONLY_SUPER, 403);
+    };
+    allowed(get());
     if (body.role !== undefined) role(body.role);
     if (body.active !== undefined) need(typeof body.active === 'boolean', 'État inconnu.');
     const hash = body.password !== undefined ? await hashPassword(password(body.password)) : null;
     tx(() => {
-      const u = get(), r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
+      const u = get(); allowed(u);
+      const r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
       need(u.id !== me.id || (r === 'admin' && active), 'Tu ne peux pas retirer tes propres droits.');
       run('UPDATE users SET role = ?, active = ?, hash = ? WHERE id = ?', r, active, hash ?? u.hash, u.id);
       if (!active) run("UPDATE vehicles SET status = 'todo', user_id = NULL, changed_at = ? WHERE user_id = ? AND status = 'reserved'", Date.now(), u.id);

@@ -57,6 +57,8 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 /* Navigation : barre basse au téléphone, en haut sur grand écran */
 .top { max-width: 1240px; margin: auto; padding: calc(env(safe-area-inset-top) + 1rem) 1.25rem 0; display: flex; align-items: center; gap: 1rem; min-height: 64px; }
 .brand { color: var(--ivory); }
+.top .view { min-height: 44px; padding: 0 1rem; font-size: .875rem; background: none; }
+.top .view[aria-pressed=true] { background: var(--ivory); border-color: var(--ivory); color: var(--ivory-ink); }
 .top .brand { margin-right: auto; display: flex; align-items: center; }
 .nav { position: fixed; z-index: 5; inset: auto 0 0; height: var(--bar); padding-bottom: env(safe-area-inset-bottom); display: flex; background: var(--bg); border-top: 1px solid var(--line); }
 .nav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem; color: var(--ink-3); text-decoration: none; font-size: .75rem; font-weight: 500; transition: color .18s; }
