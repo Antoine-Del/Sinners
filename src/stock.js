@@ -1,6 +1,8 @@
 // Gestion de stock : des appartements, des items découpés en étapes, de l'argent. Réservée au super admin.
 const MAX_QTY = 9_999_999, MAX_CASH = 999_999_999;
 
+const ICONS = ['box', 'sprig', 'leaf', 'pill', 'cloud', 'gem', 'cash', 'gun', 'ammo', 'bottle', 'key', 'tool'];
+
 export function stock({ db, on, need, text, one, all, run, tx }) {
   const whole = (v, label, max) => { need(Number.isInteger(v) && v >= 0 && v <= max, `${label} doit être un nombre entier entre 0 et ${max.toLocaleString('fr-FR')}.`); return v; };
   const maybe = (v, label) => (v === null || v === undefined ? null : whole(v, label, MAX_CASH));
@@ -24,7 +26,8 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
       ? run('INSERT INTO stock_units (item_id, name, price, pos) VALUES (?,?,?,?)', item, u.name, u.price, pos)
       : run('UPDATE stock_units SET name = ?, price = ?, pos = ? WHERE id = ?', u.name, u.price, pos, u.id)));
   }
-  const addItem = (b) => { const id = Number(run('INSERT INTO stock_items (name) VALUES (?)', itemName(b.name)).lastInsertRowid); saveUnits(id, b.units); return id; };
+  const setIcon = (id, v) => { if (v === undefined) return; need(ICONS.includes(v), 'Icône inconnue.'); run('UPDATE stock_items SET icon = ? WHERE id = ?', v, id); };
+  const addItem = (b) => { const id = Number(run('INSERT INTO stock_items (name) VALUES (?)', itemName(b.name)).lastInsertRowid); saveUnits(id, b.units); setIcon(id, b.icon); return id; };
   const addPlace = (b) => Number(run('INSERT INTO stock_places (name, cash_max) VALUES (?,?)', placeName(b.name), maybe(b.max, 'Le plafond')).lastInsertRowid);
   const setLine = (p, unit, reserve, qty) => run('INSERT INTO stock_lines (place_id, unit_id, reserve, qty) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty', p, unit, reserve, qty);
 
@@ -39,7 +42,7 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
   on('GET', '/api/stock', 'super', () => {
     const units = all('SELECT id, item_id AS item, name, price FROM stock_units ORDER BY pos, id'), lines = all('SELECT place_id AS place, unit_id AS unit, reserve, qty FROM stock_lines WHERE qty > 0');
     return {
-      items: all('SELECT id, name FROM stock_items ORDER BY id').map((i) => ({ ...i, units: units.filter((u) => u.item === i.id).map(({ id, name, price }) => ({ id, name, price })) })),
+      items: all('SELECT id, name, icon FROM stock_items ORDER BY id').map((i) => ({ ...i, units: units.filter((u) => u.item === i.id).map(({ id, name, price }) => ({ id, name, price })) })),
       places: all('SELECT id, name, cash, cash_max AS max FROM stock_places ORDER BY name COLLATE NOCASE').map((p) => {
         const of = (r) => Object.fromEntries(lines.filter((l) => l.place === p.id && l.reserve === r).map((l) => [l.unit, l.qty]));
         return { ...p, stock: of(0), reserve: of(1) };
@@ -52,6 +55,7 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
       need(one('SELECT 1 FROM stock_items WHERE id = ?', +id), 'Cet item n’existe plus.', 404);
       run('UPDATE stock_items SET name = ? WHERE id = ?', itemName(body.name, +id), +id);
       saveUnits(+id, body.units);
+      setIcon(+id, body.icon);
     });
     return {};
   });
@@ -98,5 +102,14 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
       console.log('Stock de départ enregistré.');
     } catch (e) { console.error('Stock de départ ignoré :', e.message); }
   }
-  return { seed };
+  /** Icônes de départ { nom: icône }, par une variable d'environnement elles aussi. Ne remplace jamais un choix déjà fait. */
+  function seedIcons(encoded) {
+    if (!encoded) return;
+    try {
+      let n = 0;
+      for (const [name, v] of Object.entries(JSON.parse(Buffer.from(encoded, 'base64').toString()))) if (ICONS.includes(v)) n += run('UPDATE stock_items SET icon = ? WHERE name = ? COLLATE NOCASE AND icon IS NULL', v, name).changes;
+      if (n) console.log(`Icônes de départ posées : ${n}.`);
+    } catch (e) { console.error('Icônes de départ ignorées :', e.message); }
+  }
+  return { seed, seedIcons };
 }

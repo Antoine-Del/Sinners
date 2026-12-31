@@ -91,6 +91,7 @@ export function openDb(dir) {
       UPDATE users SET super = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin');
       COMMIT;`);
   }
+  if (!db.prepare('PRAGMA table_info(stock_items)').all().some((c) => c.name === 'icon')) db.exec('ALTER TABLE stock_items ADD COLUMN icon TEXT');
   // « Payé » est une date à part : la contrainte sur status ne change pas.
   if (!db.prepare('PRAGMA table_info(vehicles)').all().some((c) => c.name === 'paid_at')) db.exec('ALTER TABLE vehicles ADD COLUMN paid_at INTEGER');
   // Compte supprimé qui garde un historique : la ligne reste, invisible dans la liste des comptes.

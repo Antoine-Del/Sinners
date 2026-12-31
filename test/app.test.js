@@ -199,17 +199,23 @@ test('stock : super admin seulement, mouvements complets ou rien', async (t) => 
   await move({ lines: [{ unit: a.id, op: 'set', n: 0 }] });
   assert.equal((await admin('PATCH', `/api/stock/items/${item}`, { name: 'Bois', units: [{ id: b.id, name: 'Planches', price: null }, { name: 'Palettes' }] })).status, 200);
   assert.deepEqual((await get()).items[0].units.map((u) => [u.name, u.price]), [['Planches', null], ['Palettes', null]]);
+  assert.equal((await admin('PATCH', `/api/stock/items/${item}`, { name: 'Bois', icon: 'nimporte', units: (await get()).items[0].units })).status, 400);
+  assert.equal((await admin('PATCH', `/api/stock/items/${item}`, { name: 'Bois', icon: 'key', units: (await get()).items[0].units })).status, 200);
+  assert.equal((await get()).items[0].icon, 'key');
   assert.equal((await admin('DELETE', `/api/stock/items/${item}`)).status, 200);
   assert.deepEqual((await get()).places[0].stock, {});
 });
 
 test('stock de départ : lu une seule fois, ignoré s’il est illisible', async (t) => {
   const stockSeed = Buffer.from(JSON.stringify({ items: [{ name: 'Bois', units: ['Bûches', 'Planches'] }], places: [{ name: 'Garage', cash: 5, max: 9, stock: { Bois: [1, 2] }, reserve: { Bois: [0, 3] } }] })).toString('base64');
-  const { admin, dir } = await boot(t, {}, { stockSeed });
+  const icons = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
+  const { admin, dir } = await boot(t, {}, { stockSeed, stockIcons: icons({ BOIS: 'leaf', Absent: 'gem' }) });
+  assert.equal((await admin('GET', '/api/stock')).body.items[0].icon, 'leaf');
   const { items: [{ units: [a, b] }], places: [p] } = (await admin('GET', '/api/stock')).body;
   assert.deepEqual([p.cash, p.max, p.stock, p.reserve], [5, 9, { [a.id]: 1, [b.id]: 2 }, { [b.id]: 3 }]);
   await admin('DELETE', `/api/stock/places/${p.id}`);
-  const again = await createApp({ dir, secure: false, stockSeed });
+  const again = await createApp({ dir, secure: false, stockSeed, stockIcons: icons({ Bois: 'gem' }) });
+  assert.equal(again.db.prepare('SELECT icon FROM stock_items').get().icon, 'leaf');
   assert.equal(again.db.prepare('SELECT COUNT(*) AS n FROM stock_places').get().n, 0); again.close(); again.db.close();
   const bad = await boot(t, {}, { stockSeed: 'pas du json' });
   assert.deepEqual((await bad.admin('GET', '/api/stock')).body, { items: [], places: [] });
