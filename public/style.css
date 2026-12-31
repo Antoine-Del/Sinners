@@ -67,10 +67,29 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 .login .btn { width: 100%; margin-top: .75rem; min-height: 54px; }
 .login .logo { display: block; width: min(17rem, 72vw); height: auto; margin: auto; }
 .word { font-size: 1.625rem; letter-spacing: .03em; }
-.skull { fill: currentColor; display: block; width: 58px; height: 39px; flex: none; overflow: visible; }
-.wing { transform-origin: 44px 62px; }
-.flap .wing { animation: flap .9s var(--ease); }
-@keyframes flap { 20% { transform: rotate(-16deg); } 45% { transform: rotate(12deg); } 70% { transform: rotate(-7deg); } }
+.p-back, .p-sback { fill: #0b0b0c; } .p-wl, .p-wr, .p-face, .p-top, .p-bottom, .p-side { fill: #eadfc4; }
+.skull use, .logo use { transform-box: fill-box; transform-origin: center; }
+.skull { display: block; width: 72px; height: 49px; flex: none; overflow: visible; }
+.logo { overflow: visible; }
+.skull .p-wl, .logo .p-wl { transform-origin: 100% 62%; } .skull .p-wr, .logo .p-wr { transform-origin: 0 62%; }
+/* Un battement lent de temps en temps : le crâne vit. */
+.top .p-wl, .login .p-wl { animation: beat-l 7s ease-in-out 3s infinite; } .top .p-wr, .login .p-wr { animation: beat-r 7s ease-in-out 3s infinite; }
+.empty .p-wl { animation: beat-l 3.2s ease-in-out infinite; } .empty .p-wr { animation: beat-r 3.2s ease-in-out infinite; }
+.empty .skull { animation: hover 3.2s ease-in-out infinite; }
+@keyframes beat-l { 0%, 24%, 100% { transform: none; } 8% { transform: rotate(11deg); } 16% { transform: rotate(-8deg); } }
+@keyframes beat-r { 0%, 24%, 100% { transform: none; } 8% { transform: rotate(-11deg); } 16% { transform: rotate(8deg); } }
+@keyframes hover { 50% { transform: translateY(-10px); } }
+
+/* Animations : voir fx.js */
+#app { overflow-x: clip; }
+.sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+.wait { opacity: 0; }
+.burst { position: fixed; z-index: 30; width: 0; height: 0; pointer-events: none; }
+.burst i { position: absolute; font-style: normal; }
+.chip { width: 7px; height: 7px; border-radius: 2px; background: #eadfc4; } .chip:nth-child(3n) { width: 4px; height: 14px; } .chip:nth-child(4n) { background: #a8925a; }
+.bill { font: 700 2rem/1 Barlow, sans-serif; color: #eadfc4; text-shadow: 0 1px 3px #000a; } .bill:nth-child(3n) { font-size: 1.25rem; }
+.stamp { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: #0b0b0ca6; pointer-events: none; }
+.stamp b { font: 700 clamp(3.5rem, 19vw, 5.5rem)/1 Barlow, sans-serif; text-transform: uppercase; letter-spacing: .02em; color: #eadfc4; transform: rotate(-7deg); }
 
 /* Navigation : barre basse au téléphone, en haut sur grand écran */
 .top { max-width: 1240px; margin: auto; padding: calc(env(safe-area-inset-top) + 1rem) 1.25rem 0; display: flex; align-items: center; gap: 1rem; min-height: 64px; }
@@ -86,7 +105,7 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 .top .view[aria-pressed=true] { color: var(--accent); font-weight: 600; }
 .top .btn.icon:last-child { margin-right: -.625rem; }
 .top .brand { margin-right: auto; display: flex; align-items: center; gap: .625rem; }
-@media (max-width: 389px) { .top .skull { width: 48px; height: 32px; } .top .brand { gap: .5rem; } .word { font-size: 1.375rem; } }
+@media (max-width: 389px) { .top .skull { width: 58px; height: 39px; } .top .brand { gap: .5rem; } .word { font-size: 1.375rem; } }
 .nav { position: fixed; z-index: 5; inset: auto 0 0; height: var(--bar); padding-bottom: env(safe-area-inset-bottom); display: flex; background: var(--bg); }
 .nav a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .125rem; color: var(--ink-3); text-decoration: none; font-size: .75rem; font-weight: 500; transition: color .18s; }
 .nav a:focus-visible { outline-offset: -4px; }
@@ -112,6 +131,9 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .tabs button, .sides button { border: 0; background: none; padding: 0; min-height: 44px; font-weight: 500; color: var(--ink-3); white-space: nowrap; transition: color .18s; }
 .tabs button:hover, .sides button:hover { color: var(--ink); }
 .tabs button[aria-pressed=true], .sides button[aria-pressed=true] { color: var(--ink); font-weight: 600; }
+.tabs button { position: relative; }
+.tabs button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 5px; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: right; transition: transform .35s var(--ease); }
+.tabs button[aria-pressed=true]::after { transform: none; transform-origin: left; }
 .tabs button:focus-visible { outline-offset: -3px; }
 .tabs button span:not(:empty) { margin-left: .35rem; color: var(--ink-3); font-weight: 400; }
 .find { position: relative; flex: 0 1 15rem; }
@@ -142,7 +164,7 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .none { display: grid; place-content: center; justify-items: center; gap: .5rem; height: 100%; background: var(--panel); color: var(--ink-2); font-size: .875rem; }
 .none svg.i { width: 104px; height: 52px; stroke-width: 1.2; color: var(--ink-3); }
 .empty { padding: 4rem 1rem; text-align: center; color: var(--ink-2); grid-column: 1 / -1; }
-.empty .skull { width: 150px; height: 101px; margin: 0 auto 1.75rem; color: var(--accent); opacity: .3; }
+.empty .skull { width: min(260px, 64vw); height: auto; aspect-ratio: 3900 / 2650; margin: 0 auto 1.75rem; }
 .empty h2 { color: var(--ink); margin-bottom: .5rem; font-size: 1.75rem; }
 .skeleton { height: 25rem; background: var(--panel); border-radius: var(--r); animation: pulse 1.2s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .5; } }
@@ -154,7 +176,7 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .rows .who { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 1.0625rem; }
 .rows .who small { display: block; color: var(--ink-2); font-weight: 400; font-size: .875rem; }
 .rows .n { text-align: right; font-size: 3.25rem; }
-.rows .skull { width: 46px; height: 31px; color: var(--accent); }
+.rows .skull { width: 62px; height: 42px; }
 .rows .n small { font-family: Hanken, system-ui, sans-serif; text-transform: none; line-height: 1.4; display: block; font-size: .875rem; font-weight: 400; letter-spacing: 0; color: var(--ink-2); margin-top: .3rem; }
 .rows .off { color: var(--ink-3); }
 /* Réglages */
