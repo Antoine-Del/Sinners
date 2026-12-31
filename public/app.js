@@ -93,8 +93,8 @@ async function currentBuild() {
 }
 /** Vérifie d'abord le réseau, pour ne pas remplacer le site par une page d'erreur. */
 async function reload(btn) {
-  btn.disabled = true; btn.classList.add('spin');
-  try { await currentBuild(); location.reload(); } catch { btn.disabled = false; btn.classList.remove('spin'); toast('Pas de réseau. Réessaie dans un instant.', true); }
+  btn.disabled = true;
+  try { await currentBuild(); location.reload(); } catch { btn.disabled = false; toast('Pas de réseau. Réessaie dans un instant.', true); }
 }
 function showUpdate() {
   if (document.querySelector('.update')) return;
@@ -122,7 +122,6 @@ function render() {
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
     h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
     me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
-    h('button.btn.icon.reload', { type: 'button', 'aria-label': 'Recharger', title: 'Recharger', onclick: (e) => reload(e.currentTarget) }, icon('reload')),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
@@ -143,17 +142,19 @@ function accountDialog() {
 
 // ---------- liste ----------
 const STATES = { todo: 'À trouver', reserved: 'Réservé', delivered: 'Livré', validated: 'Validé' };
-const TABS = [['todo', 'À trouver'], ['mine', 'À moi'], ['reserved', 'Réservés'], ['delivered', 'Livrés'], ['validated', 'Validés'], ['all', 'Tout']];
+// Peu de filtres : chacun ne voit que ceux qui lui servent.
+const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['reserved', 'Réservés'], ['delivered', 'À valider'], ['validated', 'Validés']] : [['todo', 'À trouver'], ['mine', 'À moi'], ['all', 'Tout']]);
 const mine = (v) => v.userId === me.id && (v.status === 'reserved' || v.status === 'delivered');
 const inTab = (v, t) => (t === 'all' ? true : t === 'mine' ? mine(v) : v.status === t);
-let $tabs, $grid;
+let $tabs, $grid, $find;
 
 function listView(main) {
   cards = new Map();
   $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
   $grid = h('div.grid');
   main.append(heading('Véhicules', isAdmin() && plusButton('Ajouter', addDialog)));
-  main.append(h('div.tools', $tabs, h('div.find', icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher dans la liste', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }))), $grid);
+  $find = h('div.find', { hidden: true }, icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }));
+  main.append(h('div.tools', $tabs, $find), $grid);
   if (vehicles) draw(); else $grid.append(...[1, 2, 3].map(() => h('div.skeleton')));
   refresh();
 }
@@ -174,8 +175,12 @@ async function refresh() {
 }
 function draw() {
   if (!vehicles || !$grid) return;
+  const TABS = tabsFor();
+  if (!TABS.some(([k]) => k === tab)) tab = 'todo';
   if ($tabs.childElementCount !== TABS.length) $tabs.replaceChildren(...TABS.map(([k, label]) => h('button', { type: 'button', onclick: () => { tab = k; draw(); } }, label, h('span'))));
-  TABS.forEach(([k], i) => { const b = $tabs.children[i]; b.setAttribute('aria-pressed', tab === k); b.lastChild.textContent = vehicles.filter((v) => inTab(v, k)).length; });
+  TABS.forEach(([k], i) => { const b = $tabs.children[i]; b.setAttribute('aria-pressed', tab === k); b.lastChild.textContent = vehicles.filter((v) => inTab(v, k)).length || ''; });
+  // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
+  $find.hidden = vehicles.length < 8 && !query;
   const q = fold(query.trim());
   const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
   const els = shown.map((v) => {
@@ -225,21 +230,22 @@ function card(v) {
   const { main, more } = choices(v);
   const who = v.status === 'todo' ? '' : v.userId === me.id ? ' par toi' : v.user ? ` par ${v.user}` : '';
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
-  const box = h('div.shot'), bar = h('div.bar');
+  const box = h('div.shot'), sides = h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` });
   const img = ([label, f]) => h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' });
   const paint = (i, focus) => {
-    const tabs = shots.length > 1 && h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` }, shots.map(([label], j) => h('button', { type: 'button', 'aria-pressed': String(i === j), onclick: () => paint(j, true) }, label)));
     box.replaceChildren(shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'));
-    bar.replaceChildren(...[tabs || h('span.muted', shots.length ? `Vue ${shots[0][0].toLowerCase()} seulement` : 'Aucune vue'),
-      (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))].filter(Boolean));
-    if (focus) tabs.children[i].focus({ preventScroll: true });
+    if (shots.length > 1) sides.replaceChildren(...shots.map(([label], j) => h('button', { type: 'button', 'aria-pressed': String(i === j), onclick: () => paint(j, true) }, label)));
+    if (focus) sides.children[i].focus({ preventScroll: true });
   };
   paint(0);
+  // Le nom technique n'est montré que s'il apprend quelque chose.
+  const code = v.model && fold(v.model) !== fold(v.name).replace(/[^a-z0-9]/g, '') ? v.model : '';
   return h('article.v', { 'data-s': v.status }, box,
-    h('div.body', bar,
-      h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé'))),
-      h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
-      main && button(main[0], main[2], act(v, main[1]))));
+    h('div.head', h('h3', v.name), sides,
+      (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
+    h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
+    v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
+    main && button(main[0], main[2], act(v, main[1])));
 }
 function lightbox(v, shots) {
   dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
@@ -291,7 +297,7 @@ function addDialog() {
     const o = chosen;
     await api('POST', '/api/vehicles', { items: [{ model: o.model, name: o.name }] });
     toast(`${o.name} ajouté.`); chosen = null; options = []; input.value = ''; hint.hidden = true; input.focus();
-    if (tab !== 'all') tab = 'todo';
+    tab = 'todo';
     await refresh();
   }).then(() => { go.disabled = !chosen; });
   d.append(input, hint, list,
@@ -323,7 +329,7 @@ function pasteDialog() {
     const save = button('', 'main', () => busy(save, async () => {
       const items = rows.filter((r) => r.on).map((r) => r.get());
       await api('POST', '/api/vehicles', { items });
-      d.close(); toast(items.length > 1 ? `${items.length} véhicules ajoutés.` : 'Véhicule ajouté.'); if (tab !== 'all') tab = 'todo'; await refresh();
+      d.close(); toast(items.length > 1 ? `${items.length} véhicules ajoutés.` : 'Véhicule ajouté.'); tab = 'todo'; await refresh();
     }, err2));
     const count = () => { const n = rows.filter((r) => r.on).length; save.textContent = `Ajouter ${plural(n, 'véhicule')}`; if (!n) back(); };
     const second = h('div', h('ul.paste', rows.map((r) => r.el)), err2, h('footer', button('Modifier le texte', '', () => back()), save));
