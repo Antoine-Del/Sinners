@@ -38,6 +38,21 @@ export function sessions(db) {
   };
 }
 
+/** Lien à usage unique pour choisir un nouveau mot de passe. Seule l'empreinte est gardée. */
+export function resetLinks(db, ttl = 60 * 60_000) {
+  return {
+    create(userId) {
+      const token = randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM links WHERE user_id = ? OR expires_at < ?').run(userId, Date.now());
+      db.prepare('INSERT INTO links VALUES (?,?,?)').run(digest(token), userId, Date.now() + ttl);
+      return token;
+    },
+    user: (token) => db.prepare('SELECT u.id, u.name, u.role, u.super FROM links l JOIN users u ON u.id = l.user_id WHERE l.token = ? AND l.expires_at > ? AND u.active = 1').get(digest(token), Date.now()),
+    // Vrai une seule fois : c'est la suppression qui consomme le lien.
+    use: (token) => db.prepare('DELETE FROM links WHERE token = ? AND expires_at > ?').run(digest(token), Date.now()).changes === 1,
+  };
+}
+
 /** Freine les essais de mot de passe : `max` échecs par clé sur 15 minutes. */
 export function limiter(max, windowMs = 15 * 60_000) {
   const hits = new Map();

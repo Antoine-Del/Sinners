@@ -126,6 +126,25 @@ test('comptes : suppression après désactivation, historique gardé', async (t)
   assert.equal((await admin('POST', '/api/users', { name: 'Lea', role: 'pm', password: 'motdepasse' })).status, 200);
 });
 
+test('lien de mot de passe : usage unique, sans toucher aux autres comptes', async (t) => {
+  const { app, admin, login, client } = await boot(t), lea = await login('Lea');
+  assert.equal((await client()('POST', '/api/password-link', { current: 'motdepasse' })).status, 401);
+  assert.equal((await lea('POST', '/api/password-link', { current: 'faux' })).status, 403);
+  const old = (await lea('POST', '/api/password-link', { current: 'motdepasse' })).body.token, { token } = (await lea('POST', '/api/password-link', { current: 'motdepasse' })).body;
+  const out = client(), reset = (body) => out('POST', '/api/password-reset', body);
+  assert.equal((await reset({ token: old })).status, 410);
+  assert.deepEqual((await reset({ token })).body, { name: 'Lea' });
+  assert.equal((await reset({ token, password: 'court' })).status, 400);
+  const both = await Promise.all([reset({ token, password: 'tout-nouveau' }), reset({ token, password: 'un-autre-mdp' })]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 410]);
+  assert.equal((await out('GET', '/api/me')).body.name, 'Lea');
+  assert.equal((await lea('GET', '/api/me')).status, 401);
+  assert.equal((await reset({ token })).status, 410);
+  await login('Tom'); assert.equal((await admin('GET', '/api/me')).status, 200);
+  const late = (await admin('POST', '/api/password-link', { current: 'motdepasse' })).body.token;
+  app.db.exec('UPDATE links SET expires_at = 1'); assert.equal((await reset({ token: late, password: 'tout-nouveau' })).status, 410);
+});
+
 test('super admin : seul à gérer les admins, et protégé', async (t) => {
   const { app, dir, admin, login } = await boot(t);
   assert.equal((await admin('GET', '/api/me')).body.super, 1);

@@ -66,6 +66,7 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 .login .brand { margin-bottom: 2.25rem; }
 .login .btn { width: 100%; margin-top: .75rem; min-height: 54px; }
 .login .logo { display: block; width: min(17rem, 72vw); height: auto; margin: auto; }
+.login .intro { text-align: center; margin-bottom: 1.5rem; }
 .word { font-size: 1.625rem; letter-spacing: .03em; }
 .p-back, .p-sback { fill: #0b0b0c; } .p-wl, .p-wr, .p-face, .p-top, .p-bottom, .p-side { fill: #eadfc4; }
 .skull { display: block; width: 72px; height: 49px; flex: none; overflow: visible; }
