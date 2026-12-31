@@ -62,5 +62,7 @@ export function openDb(dir) {
       UPDATE users SET super = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'admin');
       COMMIT;`);
   }
+  // « Payé » est une date à part : la contrainte sur status ne change pas.
+  if (!db.prepare('PRAGMA table_info(vehicles)').all().some((c) => c.name === 'paid_at')) db.exec('ALTER TABLE vehicles ADD COLUMN paid_at INTEGER');
   return db;
 }
