@@ -70,8 +70,21 @@ const field = (label, input, hint) => { input.id ||= `f${Math.random().toString(
 const noPhoto = (msg) => h('div.none', icon('car'), msg && h('span', msg));
 
 // ---------- marque ----------
-const mark = () => h('span.word', 'Sinners');
-const fullLogo = () => h('span.word', 'Sinners');
+/** Le crâne ailé, en une couleur. Chaque aile est à part pour pouvoir battre. */
+function skull() {
+  const el = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  const s = el('svg', { class: 'skull', viewBox: '-98 -14 196 132', 'aria-hidden': 'true' }), left = el('g', { transform: 'scale(-1 1)' });
+  left.append(el('use', { href: '#m-wing', class: 'wing' }));
+  s.append(el('use', { href: '#m-face' }), el('use', { href: '#m-wing', class: 'wing' }), left);
+  return s;
+}
+const mark = () => [skull(), h('span.word', 'Sinners')];
+const fullLogo = () => h('img.logo', { src: '/logo.svg', alt: 'Sinners, San Andreas', width: 402, height: 464 });
+/** Un battement d'ailes dans l'en-tête quand un véhicule est trouvé. */
+function flap() {
+  const s = document.querySelector('.top .skull'); if (!s) return;
+  s.classList.remove('flap'); s.getBoundingClientRect(); s.classList.add('flap');
+}
 
 // ---------- connexion ----------
 function loginView() {
@@ -203,12 +216,12 @@ function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
       : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: ['Rien à valider', 'Les véhicules trouvés par les PM arrivent ici.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules validés arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: isAdmin() ? ['Rien de payé', 'Les véhicules payés arrivent ici.'] : ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
-  return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
+  return h('div.empty', skull(), h('h2', t), h('p', p));
 }
 
 const DONE = { found: 'Trouvé. Un admin doit le valider.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
 const act = (v, name) => (e) => busy(e.currentTarget, async () => {
-  try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); } finally { await refresh(); }
+  try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); if (name === 'found') flap(); } finally { await refresh(); }
 });
 /** Un seul bouton par carte ; le reste est dans le menu « … ». */
 function choices(v) {
@@ -380,7 +393,7 @@ async function scoresView(main) {
   main.append(h('div.narrow', heading('Véhicules trouvés'), box));
   try {
     const rows = await api('GET', '/api/scores');
-    box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernier le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucun pour le moment')),
+    box.replaceChildren(rows.length ? h('ol.rows', rows.map((r, i) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernier le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucun pour le moment')), !i && r.deliveries > 0 && skull(),
       h('span.n', String(r.deliveries), h('small', r.deliveries > 1 ? 'véhicules' : 'véhicule')))))
       : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès le premier véhicule validé.')));
   } catch (e) { box.replaceChildren(h('p.error', e.message)); }
