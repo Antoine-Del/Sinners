@@ -1,0 +1,159 @@
+// Page « Stock » et ses réglages, pour le super admin. Les outils communs viennent d'app.js.
+export function stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton }) {
+  const nf = (n) => n.toLocaleString('fr-FR');
+  // « 1 pochon », « 3 pochons » : les étapes sont saisies au pluriel, un seul mot perd son « s ».
+  const label = (n, unit) => (n > 1 ? unit : unit.replace(/^(\S+)s$/, '$1')).toLowerCase();
+  const load = () => api('GET', '/api/stock');
+  const has = (set, item) => item.units.some((u) => set[u.id]);
+  const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+
+  // ---------- page ----------
+  function stockView(main) {
+    const box = h('div', h('div.skeleton'));
+    let only = null;
+    main.append(heading('Stock'), box);
+    const refresh = async () => {
+      try { draw(await load()); } catch (e) { box.replaceChildren(h('p.error', { role: 'alert' }, e.message)); }
+    };
+    function draw(data) {
+      const { items, places } = data;
+      if (!items.some((i) => i.id === only)) only = null;
+      if (!places.length) return box.replaceChildren(h('div.empty', h('h2', 'Aucun appartement'), h('p', 'Ajoute tes appartements et tes items dans ', h('a', { href: '#reglages' }, 'Réglages'), '.')));
+      const total = (u, set = 'stock') => sum(places, (p) => p[set][u.id] || 0);
+      const units = items.flatMap((i) => i.units), held = units.filter((u) => total(u)), missing = held.filter((u) => u.price === null).length;
+      const cash = sum(places, (p) => p.cash), max = sum(places, (p) => p.max || 0);
+      const item = items.find((i) => i.id === only);
+      const shown = item ? places.filter((p) => has(p.stock, item) || has(p.reserve, item)) : places;
+      const pick = (id) => { only = only === id ? null : id; draw(data); box.querySelector(`[data-item="${id}"]`)?.focus({ preventScroll: true }); };
+      box.replaceChildren(
+        h('div.sums',
+          h('div', h('p.muted', 'Argent'), h('p.sum', money(cash)), max > 0 && h('p.muted', `sur ${money(max)}`)),
+          h('div', h('p.muted', 'Valeur marchande'), (!held.length || missing < held.length) && h('p.sum', money(sum(held, (u) => total(u) * (u.price || 0)))),
+            missing ? h('p.muted', `${missing} prix à mettre dans `, h('a', { href: '#reglages' }, 'Réglages')) : h('p.muted', 'Hors réserve'))),
+        h('div.totals', { role: 'group', 'aria-label': 'Stock total, filtrer par item' }, items.map((i) => h('button', { type: 'button', 'data-item': i.id, 'aria-pressed': String(i.id === only), onclick: () => pick(i.id) },
+          h('b', i.name),
+          h('span.steps', i.units.map((u) => { const n = total(u); return h(n ? 'span' : 'span.zero', h('strong', nf(n)), ` ${label(n, u.name)}`); })),
+          has(Object.fromEntries(i.units.map((u) => [u.id, total(u, 'reserve')])), i) && h('small', `Réserve : ${i.units.filter((u) => total(u, 'reserve')).map((u) => `${nf(total(u, 'reserve'))} ${label(total(u, 'reserve'), u.name)}`).join(', ')}`)))),
+        h('div.section', h('h2', item ? `Où est : ${item.name}` : 'Appartements'), item && button('Tout voir', 'quiet', () => pick(only))),
+        shown.length ? h('div.places', shown.map((p) => place(p, item ? [item] : items, () => editDialog(p, items, only, refresh)))) : h('p.muted', 'Aucun appartement n’en a.'));
+    }
+    refresh();
+  }
+  function place(p, items, edit) {
+    const line = (i, set, reserve) => has(set, i) && h(reserve ? 'li.apart' : 'li', h('span', i.name, reserve && h('small', 'réserve')),
+      h('span.steps', i.units.filter((u) => set[u.id]).map((u) => h('span', h('strong', nf(set[u.id])), ` ${label(set[u.id], u.name)}`))));
+    const lines = items.flatMap((i) => [line(i, p.stock), line(i, p.reserve, true)]).filter(Boolean);
+    const over = p.max !== null && p.cash > p.max;
+    return h('article.place', h('div.head', h('h3', p.name), h('p', h(over ? 'strong.over' : 'strong', money(p.cash)), p.max !== null && h('span.muted', ` / ${money(p.max)}`))),
+      p.max > 0 && h('div.bar', { 'aria-hidden': 'true' }, h('i', { style: `width: ${Math.min(100, (p.cash / p.max) * 100)}%` })),
+      lines.length ? h('ul', lines) : h('p.muted.nothing', 'Aucun item'),
+      button('Modifier', '', edit, { 'aria-label': `Modifier le stock de ${p.name}` }));
+  }
+
+  // ---------- mouvement ----------
+  function editDialog(p, items, first, done) {
+    const d = dialog(p.name, '.place-edit'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
+    const row = (key, name, now, change, item) => ({ key, name, now, change, raw: '', item });
+    const parts = [{ id: 0, name: 'Argent', mode: 'add', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, name: i.name, mode: 'add',
+      rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name, (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, reserve }))) }))];
+    let at = parts.find((x) => x.id === first) || parts[0];
+    /** « +10 » et « -5 » marchent aussi, comme avec le bot, quel que soit le bouton choisi. */
+    const read = (r, mode) => {
+      const raw = r.raw.replace(/[\s$]/g, '').replace(/^[−–]/, '-');
+      if (!raw) return null;
+      const n = whole(raw.replace(/^[+-]/, ''));
+      if (raw[0] === '-' || (mode === 'sub' && raw[0] !== '+')) return { op: 'add', n: -n, to: r.now - n };
+      return mode === 'set' && raw[0] !== '+' ? { op: 'set', n, to: n } : { op: 'add', n, to: r.now + n };
+    };
+    const tabs = h('div.tabs', { role: 'group', 'aria-label': 'À modifier' }), body = h('div');
+    const dots = () => parts.forEach((x, k) => { tabs.children[k].lastChild.textContent = x.rows.some((r) => r.raw.trim()) ? '•' : ''; });
+    const input = (r, part) => {
+      const out = h('p.hint', { 'aria-live': 'polite' });
+      r.paint = () => {
+        let c = null, bad = '';
+        try { c = read(r, part.mode); if (c?.to < 0) bad = `Il n’y en a que ${nf(r.now)}.`; } catch (e) { bad = e.message; }
+        out.className = bad ? 'hint error' : 'hint';
+        out.textContent = bad || (c ? `${nf(r.now)} → ${nf(c.to)}` : `Actuellement ${nf(r.now)}`);
+      };
+      const el = h('input', { value: r.raw, inputMode: 'numeric', autocomplete: 'off', maxLength: 15, placeholder: '0', oninput: () => { r.raw = el.value; r.paint(); dots(); } });
+      const f = field(r.name, el); f.append(out); r.paint();
+      return f;
+    };
+    function show(part) {
+      at = part;
+      parts.forEach((x, k) => tabs.children[k].setAttribute('aria-pressed', String(x === part)));
+      const modes = h('div.choice', { role: 'group', 'aria-label': 'Type de changement' }, [['add', 'Ajouter'], ['sub', 'Retirer'], ['set', 'Fixer']].map(([k, name]) => h('button', { type: 'button', 'aria-pressed': String(part.mode === k), onclick: (e) => {
+        part.mode = k; [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); part.rows.forEach((r) => r.paint());
+      } }, name)));
+      const apart = part.rows.filter((r) => r.reserve);
+      body.replaceChildren(modes, h('div.cols', part.rows.filter((r) => !r.reserve).map((r) => input(r, part))),
+        ...(apart.length ? [h('details', { open: apart.some((r) => r.now || r.raw) }, h('summary', 'Réserve, comptée à part'), h('div.cols', apart.map((r) => input(r, part))))] : []));
+      tabs.children[parts.indexOf(part)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    tabs.append(...parts.map((x) => h('button', { type: 'button', onclick: () => show(x) }, x.name, h('span'))));
+    d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+      const send = { lines: [] };
+      for (const part of parts) for (const r of part.rows) {
+        let c;
+        try { c = read(r, part.mode); } catch (x) { show(part); throw x; }
+        if (!c) continue;
+        if (c.to < 0) { show(part); throw new Error(`${part.id ? `${part.name}, ${r.name.toLowerCase()}` : 'Argent'} : il n’y en a que ${nf(r.now)}.`); }
+        const move = { op: c.op, n: c.n };
+        if (r.unit) send.lines.push({ ...move, unit: r.unit, reserve: r.reserve }); else send.cash = move;
+      }
+      if (!send.cash && !send.lines.length) throw new Error('Écris au moins un nombre.');
+      await api('POST', `/api/stock/places/${p.id}/move`, send);
+      d.close(); toast(`Stock de ${p.name} mis à jour.`); await done();
+    }, err); } }, tabs, body, err, h('footer', go)));
+    show(at); dots();
+  }
+
+  // ---------- réglages ----------
+  function stockSettings() {
+    const itemsBox = h('div', h('p.muted', 'Chargement…')), placesBox = h('div');
+    async function refresh() {
+      try {
+        const { items, places } = await load();
+        itemsBox.replaceChildren(items.length ? h('ul.rows', items.map((i) => h('li', h('span.who', i.name, h('small', i.units.map((u) => (u.price === null ? u.name : `${u.name} ${money(u.price)}`)).join(' · '))),
+          button('Modifier', '', () => itemDialog(i, refresh), { 'aria-label': `Modifier ${i.name}` })))) : h('p.muted.nothing', 'Aucun item pour le moment.'));
+        placesBox.replaceChildren(places.length ? h('ul.rows', places.map((p) => h('li', h('span.who', p.name, h('small', p.max === null ? 'Sans plafond' : `Plafond ${money(p.max)}`)),
+          button('Modifier', '', () => placeDialog(p, refresh), { 'aria-label': `Modifier ${p.name}` })))) : h('p.muted.nothing', 'Aucun appartement pour le moment.'));
+      } catch (e) { itemsBox.replaceChildren(h('p.error', { role: 'alert' }, e.message)); }
+    }
+    refresh();
+    return [h('div.section', h('div', h('h2', 'Items du stock'), h('p.muted', 'Leurs étapes et leur prix de vente.')), plusButton('Ajouter', () => itemDialog(null, refresh))), itemsBox,
+      h('div.section', h('div', h('h2', 'Appartements'), h('p.muted', 'Où le stock est rangé.')), plusButton('Ajouter', () => placeDialog(null, refresh))), placesBox];
+  }
+  function itemDialog(i, done) {
+    const d = dialog(i ? `Modifier ${i.name}` : 'Nouvel item'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, i ? 'Enregistrer' : 'Ajouter');
+    const name = h('input', { value: i?.name ?? '', autocomplete: 'off', required: true, maxLength: 40 });
+    const list = h('ul.steplist'), rows = [];
+    const add = (u) => {
+      const n = h('input', { value: u?.name ?? '', placeholder: 'Paquets', 'aria-label': 'Nom de l’étape', autocomplete: 'off', required: true, maxLength: 30 });
+      const price = h('input', { value: u?.price != null ? nf(u.price) : '', placeholder: 'Prix $', 'aria-label': 'Prix de vente d’une unité', inputMode: 'numeric', autocomplete: 'off', maxLength: 15 });
+      const r = { get: () => ({ id: u?.id, name: n.value, price: price.value.trim() ? whole(price.value) : null }) };
+      const el = h('li', n, price, h('button.btn.quiet.icon', { type: 'button', 'aria-label': 'Retirer cette étape', onclick: () => { if (rows.length === 1) { err.textContent = 'Garde au moins une étape.'; return; } rows.splice(rows.indexOf(r), 1); el.remove(); } }, icon('close')));
+      rows.push(r); list.append(el); return n;
+    };
+    (i?.units ?? [null]).forEach(add);
+    d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+      await api(i ? 'PATCH' : 'POST', i ? `/api/stock/items/${i.id}` : '/api/stock/items', { name: name.value, units: rows.map((r) => r.get()) });
+      d.close(); toast(i ? 'Item mis à jour.' : 'Item ajouté.'); await done();
+    }, err); } }, field('Item', name), h('p.lab', 'Étapes et prix de vente'), list, button('Ajouter une étape', '', () => add().focus()),
+    h('p.hint', 'Le prix est facultatif. Il sert à calculer la valeur marchande.'), err,
+    h('footer', i && removeButton(`/api/stock/items/${i.id}`, 'Confirmer, stock compris', async () => { d.close(); toast(`${i.name} supprimé.`); await done(); }, err), go)));
+    if (!i) name.focus();
+  }
+  function placeDialog(p, done) {
+    const d = dialog(p ? `Modifier ${p.name}` : 'Nouvel appartement'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, p ? 'Enregistrer' : 'Ajouter');
+    const name = h('input', { value: p?.name ?? '', autocomplete: 'off', required: true, maxLength: 40 });
+    const max = h('input', { value: p?.max != null ? nf(p.max) : '', inputMode: 'numeric', autocomplete: 'off', maxLength: 15 });
+    d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+      await api(p ? 'PATCH' : 'POST', p ? `/api/stock/places/${p.id}` : '/api/stock/places', { name: name.value, max: max.value.trim() ? whole(max.value) : null });
+      d.close(); toast(p ? 'Appartement mis à jour.' : 'Appartement ajouté.'); await done();
+    }, err); } }, field('Nom', name), field('Plafond d’argent ($)', max, 'Laisse vide s’il n’y en a pas.'), err,
+    h('footer', p && removeButton(`/api/stock/places/${p.id}`, 'Confirmer, stock compris', async () => { d.close(); toast(`${p.name} supprimé.`); await done(); }, err), go)));
+    if (!p) name.focus();
+  }
+  return { stockView, stockSettings };
+}

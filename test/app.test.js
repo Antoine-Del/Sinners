@@ -13,10 +13,10 @@ import { pickPhotos, photoUrl } from '../src/wiki.js';
 
 const png = (n) => sharp({ create: { width: 40, height: 20, channels: 3, background: { r: n, g: 0, b: 0 } } }).png().toBuffer();
 
-async function boot(t, opts = {}) {
+async function boot(t, opts = {}, more = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'sinners-'));
   const fetched = [];
-  const app = await createApp({ dir, secure: false, admin: { name: 'Boss', password: 'motdepasse' }, photos: {
+  const app = await createApp({ dir, secure: false, ...more, admin: { name: 'Boss', password: 'motdepasse' }, photos: {
     allowPrivate: true, source: async (u) => { fetched.push(u); return png(fetched.length * 9); }, live: async () => ({ front: null, rear: null }), ...opts } });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   t.after(() => { app.close(); app.db.close(); });
@@ -158,6 +158,42 @@ test('prix des pièces : réglés par les admins seulement', async (t) => {
   assert.deepEqual((await admin('GET', '/api/parts')).body, [{ id, name: 'Moteur', price: 2000 }]);
   assert.equal((await admin('DELETE', `/api/parts/${id}`)).status, 200);
   assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 1 })).status, 404);
+});
+
+test('stock : super admin seulement, mouvements complets ou rien', async (t) => {
+  const { admin, login, client } = await boot(t);
+  await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' });
+  const ana = await login('Ana'), lea = await login('Lea'), get = async () => (await admin('GET', '/api/stock')).body;
+  const item = (await admin('POST', '/api/stock/items', { name: 'Bois', units: [{ name: 'Bûches' }, { name: 'Planches', price: 12 }] })).body.id;
+  const place = (await admin('POST', '/api/stock/places', { name: 'Garage', max: 1000 })).body.id;
+  const routes = [['GET', '/api/stock'], ['POST', '/api/stock/items'], ['PATCH', `/api/stock/items/${item}`], ['DELETE', `/api/stock/items/${item}`], ['POST', '/api/stock/places'], ['PATCH', `/api/stock/places/${place}`], ['DELETE', `/api/stock/places/${place}`], ['POST', `/api/stock/places/${place}/move`]];
+  for (const [m, p] of routes) { assert.equal((await ana(m, p)).status, 403, `admin ${m} ${p}`); assert.equal((await lea(m, p)).status, 403); assert.equal((await client()(m, p)).status, 401); }
+  const [a, b] = (await get()).items[0].units, move = (body) => admin('POST', `/api/stock/places/${place}/move`, body);
+  assert.equal((await move({ cash: { op: 'set', n: 500 }, lines: [{ unit: a.id, op: 'add', n: 10 }, { unit: b.id, op: 'set', n: 50 }, { unit: b.id, reserve: true, op: 'add', n: 7 }] })).status, 200);
+  // La deuxième ligne est refusée : la première et l'argent ne bougent pas non plus.
+  assert.equal((await move({ cash: { op: 'add', n: 1 }, lines: [{ unit: a.id, op: 'add', n: 5 }, { unit: b.id, op: 'add', n: -51 }] })).status, 409);
+  for (const n of [1.5, '3', null, 1e9]) assert.equal((await move({ lines: [{ unit: a.id, op: 'set', n }] })).status, 400, String(n));
+  assert.deepEqual((await get()).places, [{ id: place, name: 'Garage', cash: 500, max: 1000, stock: { [a.id]: 10, [b.id]: 50 }, reserve: { [b.id]: 7 } }]);
+  assert.equal((await admin('POST', '/api/stock/items', { name: 'bois', units: [{ name: 'X' }] })).status, 409);
+  assert.equal((await admin('PATCH', `/api/stock/items/${item}`, { name: 'Autre', units: [{ id: a.id, name: 'Bûches' }] })).status, 409);
+  assert.equal((await get()).items[0].name, 'Bois');
+  await move({ lines: [{ unit: a.id, op: 'set', n: 0 }] });
+  assert.equal((await admin('PATCH', `/api/stock/items/${item}`, { name: 'Bois', units: [{ id: b.id, name: 'Planches', price: null }, { name: 'Palettes' }] })).status, 200);
+  assert.deepEqual((await get()).items[0].units.map((u) => [u.name, u.price]), [['Planches', null], ['Palettes', null]]);
+  assert.equal((await admin('DELETE', `/api/stock/items/${item}`)).status, 200);
+  assert.deepEqual((await get()).places[0].stock, {});
+});
+
+test('stock de départ : lu une seule fois, ignoré s’il est illisible', async (t) => {
+  const stockSeed = Buffer.from(JSON.stringify({ items: [{ name: 'Bois', units: ['Bûches', 'Planches'] }], places: [{ name: 'Garage', cash: 5, max: 9, stock: { Bois: [1, 2] }, reserve: { Bois: [0, 3] } }] })).toString('base64');
+  const { admin, dir } = await boot(t, {}, { stockSeed });
+  const { items: [{ units: [a, b] }], places: [p] } = (await admin('GET', '/api/stock')).body;
+  assert.deepEqual([p.cash, p.max, p.stock, p.reserve], [5, 9, { [a.id]: 1, [b.id]: 2 }, { [b.id]: 3 }]);
+  await admin('DELETE', `/api/stock/places/${p.id}`);
+  const again = await createApp({ dir, secure: false, stockSeed });
+  assert.equal(again.db.prepare('SELECT COUNT(*) AS n FROM stock_places').get().n, 0); again.close(); again.db.close();
+  const bad = await boot(t, {}, { stockSeed: 'pas du json' });
+  assert.deepEqual((await bad.admin('GET', '/api/stock')).body, { items: [], places: [] });
 });
 
 test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {

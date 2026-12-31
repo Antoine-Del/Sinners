@@ -1,4 +1,5 @@
 import * as fx from './fx.js';
+import { stockPages } from './stock.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
@@ -6,6 +7,7 @@ let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0
 let cards = new Map();
 let asPm = sessionStorage.getItem('vue-pm') === '1';
 const isAdmin = () => me.role === 'admin' && !asPm;
+const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
 
 // ---------- outils ----------
@@ -114,14 +116,35 @@ async function checkBuild() {
 }
 
 // ---------- structure ----------
-const ADMIN_PAGES = ['comptes', 'reglages'];
-const pages = { '': ['Véhicules', listView, 'list'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
+const ADMIN_PAGES = ['stock', 'comptes', 'reglages'];
+const money = (n) => `${n.toLocaleString('fr-FR')} $`;
+/** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
+function whole(text) {
+  const raw = text.replace(/[\s$]/g, ''), digits = /^\d{1,3}([.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, '') : raw;
+  if (!/^\d+$/.test(digits)) throw new Error('Écris un nombre entier, en chiffres.');
+  return +digits;
+}
+/** Bouton « Supprimer » qui demande une confirmation avant d'agir. */
+function removeButton(path, confirm, done, err) {
+  let armed = false;
+  const del = button('Supprimer', 'danger', () => {
+    if (!armed) { armed = true; del.textContent = confirm; setTimeout(() => { armed = false; del.textContent = 'Supprimer'; }, 4000); return; }
+    busy(del, async () => { await api('DELETE', path); await done(); }, err);
+  });
+  return del;
+}
+const heading = (text, action) => h('div.title', h('h1', text), action);
+const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
+// Le stock n'existe que pour le super admin.
+const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton });
+const allowed = (page) => (page === 'stock' ? isBoss() : !ADMIN_PAGES.includes(page) || isAdmin());
+const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
   if (!me) return loginView();
   let page = location.hash.slice(1);
-  if (!Object.hasOwn(pages, page) || (ADMIN_PAGES.includes(page) && !isAdmin())) page = '';
-  const links = Object.entries(pages).filter(([k]) => !ADMIN_PAGES.includes(k) || isAdmin());
+  if (!Object.hasOwn(pages, page) || !allowed(page)) page = '';
+  const links = Object.entries(pages).filter(([k]) => allowed(k));
   const main = h('main');
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
     h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
@@ -131,8 +154,6 @@ function render() {
   pages[page][1](main);
   fx.embers(0);
 }
-const heading = (text, action) => h('div.title', h('h1', text), action);
-const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
 function accountDialog() {
   const d = dialog(me.name);
   const look = h('div.choice', { role: 'group', 'aria-label': 'Apparence' }, [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(theme.get() === k), onclick: (e) => { theme.set(k); [...look.children].forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label)));
@@ -438,10 +459,9 @@ function userDialog(u, done) {
 }
 
 // ---------- réglages ----------
-const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 function settingsView(main) {
   const box = h('div', h('div.skeleton'));
-  main.append(h('div.narrow', heading('Réglages'),
+  main.append(h('div.narrow', heading('Réglages'), isBoss() && stockSettings(),
     h('div.section', h('div', h('h2', 'Rachat des pièces'), h('p.muted', 'Prix payé pour une pièce.')), plusButton('Ajouter', () => partDialog(null, load))), box));
   async function load() {
     try {
@@ -457,16 +477,9 @@ function partDialog(p, done) {
   const name = h('input', { value: p?.name ?? '', autocomplete: 'off', required: true, maxLength: 60 });
   const price = h('input', { value: p ? p.price.toLocaleString('fr-FR') : '', inputMode: 'numeric', autocomplete: 'off', required: true, maxLength: 15 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, p ? 'Enregistrer' : 'Ajouter');
-  let armed = false;
-  const del = p && button('Supprimer', 'danger', () => {
-    if (!armed) { armed = true; del.textContent = 'Confirmer la suppression'; setTimeout(() => { armed = false; del.textContent = 'Supprimer'; }, 4000); return; }
-    busy(del, async () => { await api('DELETE', `/api/parts/${p.id}`); d.close(); toast(`${p.name} supprimé de la liste.`); await done(); }, err);
-  });
+  const del = p && removeButton(`/api/parts/${p.id}`, 'Confirmer la suppression', async () => { d.close(); toast(`${p.name} supprimé de la liste.`); await done(); }, err);
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-    // « 1 500 », « 1.500 $ » et « 1500 » donnent le même prix.
-    const raw = price.value.replace(/[\s$]/g, ''), digits = /^\d{1,3}([.,]\d{3})+$/.test(raw) ? raw.replace(/[.,]/g, '') : raw;
-    if (!/^\d+$/.test(digits)) throw new Error('Écris le prix en chiffres, sans centimes.');
-    await api(p ? 'PATCH' : 'POST', p ? `/api/parts/${p.id}` : '/api/parts', { name: name.value, price: +digits });
+    await api(p ? 'PATCH' : 'POST', p ? `/api/parts/${p.id}` : '/api/parts', { name: name.value, price: whole(price.value) });
     d.close(); toast(p ? 'Prix mis à jour.' : 'Pièce ajoutée.'); await done();
   }, err); } }, field('Pièce', name), field('Prix de rachat ($)', price), err, h('footer', del, go)));
   (p ? price : name).focus();
