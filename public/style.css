@@ -66,6 +66,11 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 
 /* Navigation : barre basse au téléphone, en haut sur grand écran */
 .top { max-width: 1240px; margin: auto; padding: calc(env(safe-area-inset-top) + 1rem) 1.25rem 0; display: flex; align-items: center; gap: 1rem; min-height: 64px; }
+.top .reload.spin svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.update { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem 1rem; padding: calc(.625rem + env(safe-area-inset-top)) 1.25rem .625rem; background: var(--panel-2); font-weight: 600; }
+.update .btn { min-height: 44px; }
+@media (max-width: 799px) { .top { gap: .5rem; } }
 .brand { color: var(--accent); }
 .top .view { min-height: 44px; padding: 0 1rem; font-size: .875rem; background: none; }
 .top .view[aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--main-ink); }

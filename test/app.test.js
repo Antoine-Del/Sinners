@@ -69,6 +69,7 @@ test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
   for (const [m, p] of [['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['POST', '/api/vehicles'], ['POST', '/api/match'], ['PATCH', `/api/vehicles/${id}`], ['DELETE', `/api/vehicles/${id}`], ['PUT', `/api/vehicles/${id}/photo/front`], ['GET', '/api/catalog?q=a']]) assert.equal((await lea(m, p)).status, 403, `${m} ${p}`);
   assert.equal((await admin('DELETE', `/api/vehicles/${id}`, {}, { 'sec-fetch-site': 'same-site' })).status, 403);
   assert.equal((await fetch(`${base}/../src/app.js`)).status, 404);
+  assert.match((await (await fetch(`${base}/version.json`)).json()).version, /^[a-f0-9]{12}$/);
 });
 
 test('comptes : désactivation, mots de passe et essais limités', async (t) => {
