@@ -42,6 +42,10 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return [`/${p.slice(PUBLIC.length)}`, { body, type: MIME[extname(p)] || 'application/octet-stream', etag: `"${createHash('sha1').update(body).digest('hex')}"` }];
   }));
 
+  // Change dès qu'un fichier de l'interface change : les pages ouvertes proposent alors de recharger.
+  const build = createHash('sha1').update([...files].map(([p, f]) => p + f.etag).sort().join()).digest('hex').slice(0, 12);
+  files.set('/version.json', { body: Buffer.from(JSON.stringify({ version: build })), type: 'application/json', etag: `"${build}"` });
+
   // ---------- validation ----------
   const text = (v, label, max = 80) => { const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''; need(s, `${label} est vide.`); need(s.length <= max, `${label} est trop long (${max} caractères maximum).`); return s; };
   const qty = (v) => { need(Number.isInteger(v) && v >= 1 && v <= 999, 'La quantité doit être entre 1 et 999.'); return v; };

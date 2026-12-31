@@ -90,6 +90,29 @@ function loginView() {
   }, err); } }, h('h1.brand', fullLogo()), field('Identifiant', name), field('Mot de passe', pw), err, go)));
 }
 
+// ---------- recharger ----------
+let build = null, outdated = false, checked = -Infinity;
+async function currentBuild() {
+  const r = await fetch('/version.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error('version');
+  return (await r.json()).version;
+}
+/** Vérifie d'abord le réseau, pour ne pas remplacer le site par une page d'erreur. */
+async function reload(btn) {
+  btn.disabled = true; btn.classList.add('spin');
+  try { await currentBuild(); location.reload(); } catch { btn.disabled = false; btn.classList.remove('spin'); toast('Pas de réseau. Réessaie dans un instant.', true); }
+}
+function showUpdate() {
+  if (document.querySelector('.update')) return;
+  const go = button('Recharger', 'main', () => reload(go));
+  $app.prepend(h('div.update', { role: 'status' }, h('span', 'Nouvelle version disponible'), go));
+}
+async function checkBuild() {
+  if (document.hidden || performance.now() - checked < 60_000) return;
+  checked = performance.now();
+  try { const v = await currentBuild(); build ??= v; if (v !== build) { outdated = true; showUpdate(); } } catch { checked = -Infinity; }
+}
+
 // ---------- structure ----------
 const pages = { '': ['Véhicules', listView, 'list'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'] };
 function render() {
@@ -101,10 +124,12 @@ function render() {
   const main = h('main');
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
     h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
-    me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main'),
+    me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
+    h('button.btn.icon.reload', { type: 'button', 'aria-label': 'Recharger', title: 'Recharger', onclick: (e) => reload(e.currentTarget) }, icon('reload')),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
+  if (outdated) showUpdate();
 }
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
@@ -393,6 +418,10 @@ function userDialog(u, done) {
 }
 
 // ---------- démarrage ----------
+setInterval(checkBuild, 5 * 60_000);
+document.addEventListener('visibilitychange', checkBuild);
+addEventListener('online', checkBuild);
+checkBuild();
 addEventListener('hashchange', () => { closeDialogs(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me && $grid?.isConnected) refresh(); });
 try { me = await api('GET', '/api/me'); } catch (e) { if (e.status !== 401) toast(e.message, true); }
