@@ -66,12 +66,6 @@ function dialog(title, cls = '') {
   document.body.append(d); d.showModal();
   return d;
 }
-function stepper(value, label = 'Quantité') {
-  const input = h('input', { type: 'number', inputMode: 'numeric', min: 1, max: 999, value, 'aria-label': label, onfocus: (e) => e.target.select() });
-  const add = (n) => { input.value = Math.min(999, Math.max(1, (+input.value || 1) + n)); };
-  const el = h('div.step', h('button', { type: 'button', 'aria-label': 'Moins', onclick: () => add(-1) }, icon('minus')), input, h('button', { type: 'button', 'aria-label': 'Plus', onclick: () => add(1) }, icon('plus')));
-  return { el, input, get: () => +input.value, set: (n) => { input.value = n; } };
-}
 const field = (label, input, hint) => { input.id ||= `f${Math.random().toString(36).slice(2)}`; return h('div.field', h('label', { htmlFor: input.id }, label), input, hint && h('p.hint', hint)); };
 const noPhoto = (msg) => h('div.none', icon('car'), msg && h('span', msg));
 
@@ -241,8 +235,7 @@ function card(v) {
   paint(0);
   return h('article.v', { 'data-s': v.status }, box,
     h('div.body', bar,
-      h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé')),
-        h('span.qty', { role: 'img', 'aria-label': `Quantité : ${v.qty}` }, h('small', '×'), String(v.qty))),
+      h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé'))),
       h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
       main && button(main[0], main[2], act(v, main[1]))));
 }
@@ -263,7 +256,6 @@ const listed = (model, name) => vehicles?.some((v) => v.status !== 'validated' &
 function addDialog() {
   const d = dialog('Ajouter un véhicule');
   let options = [], at = 0, chosen = null, seq = 0, wait;
-  const step = stepper(1);
   const list = h('ul.sugg', { id: 'suggestions', role: 'listbox', 'aria-label': 'Véhicules proposés', hidden: true });
   const input = h('input', { id: 'add', placeholder: 'Tape un nom, par exemple Sultan', autocomplete: 'off', spellcheck: false, maxLength: 80, role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'suggestions', 'aria-autocomplete': 'list' });
   const go = button('Ajouter', 'main', () => save(), { disabled: true });
@@ -295,23 +287,22 @@ function addDialog() {
   });
   const save = () => chosen && busy(go, async () => {
     const o = chosen;
-    await api('POST', '/api/vehicles', { items: [{ model: o.model, name: o.name, qty: step.get() }] });
-    toast(`${o.name} ajouté.`); chosen = null; options = []; input.value = ''; step.set(1); hint.hidden = true; input.focus();
+    await api('POST', '/api/vehicles', { items: [{ model: o.model, name: o.name }] });
+    toast(`${o.name} ajouté.`); chosen = null; options = []; input.value = ''; hint.hidden = true; input.focus();
     if (tab !== 'all') tab = 'todo';
     await refresh();
   }).then(() => { go.disabled = !chosen; });
-  step.input.id = 'qty';
-  d.append(input, hint, list, h('div.amount', h('label', { htmlFor: 'qty' }, 'Quantité'), step.el),
+  d.append(input, hint, list,
     h('footer', button('Coller une liste', '', () => { d.close(); pasteDialog(); }), go));
   input.setAttribute('aria-label', 'Nom du véhicule'); input.focus();
 }
 
 function pasteDialog() {
   const d = dialog('Coller une liste');
-  const area = h('textarea', { placeholder: 'Sultan x2\nAdder\n3 T20', spellcheck: false });
+  const area = h('textarea', { placeholder: 'Sultan\nAdder\nT20', spellcheck: false });
   const err = h('p.error', { role: 'alert' });
   const go = button('Vérifier la liste', 'main', () => busy(go, async () => review(await api('POST', '/api/match', { text: area.value })), err));
-  const first = h('div', field('Un véhicule par ligne', area, 'Tu peux mettre une quantité : « Sultan x2 » ou « 2 Sultan ».'), err, h('footer', go));
+  const first = h('div', field('Un véhicule par ligne', area), err, h('footer', go));
   d.append(first); area.focus();
 
   function review(found) {
@@ -319,12 +310,11 @@ function pasteDialog() {
       const keep = { name: f.raw };
       const options = [...f.options, keep];
       const select = h('select', { 'aria-label': `Véhicule pour ${f.raw}` }, options.map((o, i) => h('option', { value: i }, o.model ? `${o.name} (${o.model})` : `Garder « ${f.raw} »`)));
-      const step = stepper(f.qty, `Quantité pour ${f.raw}`);
       const note = h('span.warn');
-      const row = { on: true, get: () => ({ ...options[+select.value], qty: step.get() }) };
+      const row = { on: true, get: () => options[+select.value] };
       const check = () => { const o = options[+select.value]; note.textContent = (!o.model ? ' · véhicule moddé ?' : f.sure ? '' : ' · à vérifier') + (listed(o.model, o.name) ? ' · déjà dans la liste' : ''); };
       select.addEventListener('change', () => { f.sure = true; check(); }); check();
-      row.el = h('li', h('span.raw', `« ${f.raw} »`, note), select, step.el, h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Retirer ${f.raw}`, onclick: () => { row.on = false; row.el.remove(); count(); } }, icon('close')));
+      row.el = h('li', h('span.raw', `« ${f.raw} »`, note), select, h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Retirer ${f.raw}`, onclick: () => { row.on = false; row.el.remove(); count(); } }, icon('close')));
       return row;
     });
     const err2 = h('p.error', { role: 'alert' });
@@ -352,7 +342,7 @@ async function shrink(file) {
 }
 function editDialog(v) {
   const d = dialog(`Modifier ${v.name}`);
-  const name = h('input', { value: v.name, required: true, maxLength: 80 }), step = stepper(v.qty), err = h('p.error', { role: 'alert' });
+  const name = h('input', { value: v.name, required: true, maxLength: 80 }), err = h('p.error', { role: 'alert' });
   const save = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
   let armed = false;
   const del = button('Supprimer', 'danger', () => {
@@ -371,8 +361,8 @@ function editDialog(v) {
     const reset = button('Photo automatique', 'quiet', () => busy(reset, async () => { await api('DELETE', `/api/vehicles/${v.id}/photo/${side}`); paint(null); toast('Recherche relancée.'); await refresh(); }, e));
     return h('div.photo', box, h('div', h('h3', `Photo ${label.toLowerCase()}`), h('div.row', link, use), h('div.row', send, file, reset), e));
   };
-  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(save, async () => { await api('PATCH', `/api/vehicles/${v.id}`, { name: name.value, qty: step.get() }); d.close(); toast('Modifications enregistrées.'); await refresh(); }, err); } },
-    field('Nom', name), h('div.field', h('label', 'Quantité'), step.el), photo('front', 'Avant'), photo('rear', 'Arrière'), err, h('footer', del, save)));
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(save, async () => { await api('PATCH', `/api/vehicles/${v.id}`, { name: name.value }); d.close(); toast('Modifications enregistrées.'); await refresh(); }, err); } },
+    field('Nom', name), photo('front', 'Avant'), photo('rear', 'Arrière'), err, h('footer', del, save)));
 }
 
 // ---------- compteur ----------
@@ -382,7 +372,7 @@ async function scoresView(main) {
   try {
     const rows = await api('GET', '/api/scores');
     box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernière le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucune livraison validée')),
-      h('span.n', String(r.deliveries), h('small', plural(r.vehicles, 'véhicule'))))))
+      h('span.n', String(r.deliveries), h('small', r.deliveries > 1 ? 'véhicules' : 'véhicule')))))
       : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès la première livraison validée.')));
   } catch (e) { box.replaceChildren(h('p.error', e.message)); }
 }
