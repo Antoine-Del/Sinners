@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sinners</title>
 <meta name="description" content="Liste des véhicules recherchés">
-<meta name="theme-color" content="#1c1416">
+<meta name="theme-color" content="#0b0b0c">
+<script src="/theme.js"></script>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -21,6 +22,14 @@
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.75"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3.500 16v-3l2-1 2-4.500c.3-.7.8-1 1.500-1h6c.7 0 1.200.3 1.500 1l2 4.500 2 1v3c0 .600-.4 1-1 1h-15c-.6 0-1-.4-1-1zM6 12h12M6 17v1.500M18 17v1.500"/></symbol>
+  <symbol id="i-score" viewBox="0 0 24 24"><path d="M5 19v-6M12 19V5M19 19v-9"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 19c.6-3.500 3-5.200 6.500-5.200s5.900 1.700 6.500 5.200M15.500 5.300a3.500 3.500 0 0 1 0 6.400M18 14.300c2 .7 3.200 2.300 3.500 4.700"/></symbol>
+  <symbol id="s-todo" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="s-reserved" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5a5 5 0 0 1 0 10z" fill="currentColor"/></symbol>
+  <symbol id="s-delivered" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="5" fill="currentColor"/></symbol>
+  <symbol id="s-validated" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M6 10.300l2.700 2.700L14 7.500" fill="none" class="tick" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>

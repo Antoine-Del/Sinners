@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
+import { openDb } from '../src/db.js';
 import { parseLine, matchList, search } from '../src/catalog.js';
 import { isPublic, fetchLink } from '../src/photos.js';
 import { pickPhotos } from '../src/wiki.js';
@@ -87,6 +88,25 @@ test('comptes : désactivation, mots de passe et essais limités', async (t) => 
   const bad = client(), codes = [];
   for (let i = 0; i < 9; i++) codes.push((await bad('POST', '/api/login', { name: 'Tom', password: 'x' })).status);
   assert.deepEqual([codes[0], codes[8]], [401, 429]);
+});
+
+test('super admin : seul à gérer les admins, et protégé', async (t) => {
+  const { app, dir, admin, login } = await boot(t);
+  assert.equal((await admin('GET', '/api/me')).body.super, 1);
+  assert.equal((await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' })).status, 200);
+  const id = async (n) => (await admin('GET', '/api/users')).body.find((u) => u.name === n).id;
+  const ana = await login('Ana'), [boss, lea, tom] = [await id('Boss'), await id('Lea'), await id('Tom')];
+  assert.equal((await ana('POST', '/api/users', { name: 'Zoe', role: 'pm', password: 'motdepasse' })).status, 200);
+  assert.equal((await ana('POST', '/api/users', { name: 'Max', role: 'admin', password: 'motdepasse' })).status, 403);
+  assert.equal((await ana('PATCH', `/api/users/${lea}`, { password: 'nouveau-mdp' })).status, 200);
+  assert.equal((await ana('PATCH', `/api/users/${lea}`, { role: 'admin' })).status, 403);
+  for (const b of [{ password: 'pirate-123' }, { active: false }, { role: 'pm' }]) assert.equal((await ana('PATCH', `/api/users/${boss}`, b)).status, 403);
+  assert.equal((await admin('PATCH', `/api/users/${tom}`, { role: 'admin' })).status, 200);
+  assert.equal((await ana('PATCH', `/api/users/${tom}`, { active: false })).status, 403);
+  assert.equal((await admin('PATCH', `/api/users/${tom}`, { role: 'pm' })).status, 200);
+  // Une base de la première version reçoit son super admin à l'ouverture.
+  app.db.exec('ALTER TABLE users DROP COLUMN super');
+  const db = openDb(dir); assert.deepEqual(db.prepare('SELECT name FROM users WHERE super = 1').all().map((u) => u.name), ['Boss']); db.close();
 });
 
 test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {

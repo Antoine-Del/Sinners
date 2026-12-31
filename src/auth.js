@@ -22,7 +22,7 @@ const digest = (t) => createHash('sha256').update(t).digest('hex');
 
 export function sessions(db) {
   const ins = db.prepare('INSERT INTO sessions VALUES (?,?,?)');
-  const get = db.prepare(`SELECT u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+  const get = db.prepare(`SELECT u.id, u.name, u.role, u.super FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`);
   return {
     maxAge: SESSION / 1000,
