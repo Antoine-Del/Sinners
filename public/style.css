@@ -154,6 +154,10 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .rows .n { text-align: right; font-weight: 500; font-size: 2.5rem; line-height: 1; letter-spacing: -.03em; }
 .rows .n small { display: block; font-size: .875rem; font-weight: 400; letter-spacing: 0; color: var(--ink-2); margin-top: .3rem; }
 .rows .off { color: var(--ink-3); }
+/* Réglages */
+.section { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.section p { font-size: .9375rem; margin-top: .3rem; }
+.rows .price { font-weight: 600; font-size: 1.25rem; letter-spacing: -.02em; white-space: nowrap; }
 .cols { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 
 /* Fenêtres : feuille basse au téléphone, centrée au-delà */

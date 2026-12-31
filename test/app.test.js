@@ -111,6 +111,18 @@ test('super admin : seul à gérer les admins, et protégé', async (t) => {
   const db = openDb(dir); assert.deepEqual(db.prepare('SELECT name FROM users WHERE super = 1').all().map((u) => u.name), ['Boss']); db.close();
 });
 
+test('prix des pièces : réglés par les admins seulement', async (t) => {
+  const { admin, login } = await boot(t), lea = await login('Lea');
+  const id = (await admin('POST', '/api/parts', { name: 'Moteur', price: 1500 })).body.id;
+  assert.equal((await admin('POST', '/api/parts', { name: 'moteur', price: 2 })).status, 409);
+  for (const price of [-1, 1.5, '100', null, 1e9]) assert.equal((await admin('POST', '/api/parts', { name: 'Porte', price })).status, 400, String(price));
+  for (const [m, p] of [['GET', '/api/parts'], ['POST', '/api/parts'], ['PATCH', `/api/parts/${id}`], ['DELETE', `/api/parts/${id}`]]) assert.equal((await lea(m, p, { name: 'X', price: 1 })).status, 403, m);
+  assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 2000 })).status, 200);
+  assert.deepEqual((await admin('GET', '/api/parts')).body, [{ id, name: 'Moteur', price: 2000 }]);
+  assert.equal((await admin('DELETE', `/api/parts/${id}`)).status, 200);
+  assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 1 })).status, 404);
+});
+
 test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {
   const { app, admin, list, fetched, dir } = await boot(t);
   await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 1 }, { model: 'adder', qty: 2 }, { name: 'Bmw M4 moddée', qty: 1 }] });

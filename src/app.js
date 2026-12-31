@@ -49,6 +49,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
   // ---------- validation ----------
   const text = (v, label, max = 80) => { const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''; need(s, `${label} est vide.`); need(s.length <= max, `${label} est trop long (${max} caractères maximum).`); return s; };
   const qty = (v) => { need(Number.isInteger(v) && v >= 1 && v <= 999, 'La quantité doit être entre 1 et 999.'); return v; };
+  const price = (v) => { need(Number.isInteger(v) && v >= 0 && v <= 999_999_999, 'Le prix doit être un nombre entier entre 0 et 999 999 999 $.'); return v; };
   const password = (v) => { need(typeof v === 'string' && v.length >= 8 && v.length <= 200, 'Le mot de passe doit faire au moins 8 caractères.'); return v; };
   const role = (v) => { need(v === 'admin' || v === 'pm', 'Rôle inconnu.'); return v; };
   const account = (v) => { const s = text(v, 'L’identifiant', 30); need(/^[\p{L}\p{N} ._-]+$/u.test(s), 'L’identifiant ne peut contenir que des lettres, chiffres, espaces, points et tirets.'); return s; };
@@ -208,6 +209,21 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     bump();
     return {};
   });
+  // Prix de rachat des pièces, en dollars du jeu.
+  const freePart = (name, id = 0) => need(!one('SELECT 1 FROM parts WHERE name = ? AND id <> ?', name, id), 'Cette pièce est déjà dans la liste.', 409);
+  on('GET', '/api/parts', 'admin', () => all('SELECT id, name, price FROM parts ORDER BY name COLLATE NOCASE'));
+  on('POST', '/api/parts', 'admin', ({ body }) => {
+    const name = text(body.name, 'Le nom', 60), p = price(body.price);
+    freePart(name);
+    return { id: Number(run('INSERT INTO parts (name, price) VALUES (?,?)', name, p).lastInsertRowid) };
+  });
+  on('PATCH', '/api/parts/:id', 'admin', ({ params: [id], body }) => {
+    const name = text(body.name, 'Le nom', 60), p = price(body.price);
+    freePart(name, +id);
+    need(run('UPDATE parts SET name = ?, price = ? WHERE id = ?', name, p, +id).changes === 1, 'Cette pièce n’existe plus.', 404);
+    return {};
+  });
+  on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
 
   // ---------- http ----------
