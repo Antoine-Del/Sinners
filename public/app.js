@@ -129,7 +129,7 @@ function render() {
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
-  fx.page(main);
+  fx.embers(0);
 }
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
@@ -398,7 +398,6 @@ async function scoresView(main) {
     box.replaceChildren(rows.length ? h('ol.rows', rows.map((r, i) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernier le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucun pour le moment')), !i && r.deliveries > 0 && skull(),
       h('span.n', String(r.deliveries), h('small', r.deliveries > 1 ? 'véhicules' : 'véhicule')))))
       : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès le premier véhicule validé.')));
-    if (rows.length) fx.tally(box.firstChild);
   } catch (e) { box.replaceChildren(h('p.error', e.message)); }
 }
 
