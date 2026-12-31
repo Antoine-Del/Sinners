@@ -143,13 +143,10 @@ function accountDialog() {
 // ---------- liste ----------
 // Un admin suit tous les véhicules. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
 const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer'], ['paid', 'Payé']] : [['todo', 'À trouver'], ['topay', 'À payer'], ['paid', 'Payé']]);
-const stage = (v) => ({ todo: 'todo', reserved: 'todo', delivered: isAdmin() ? 'found' : 'topay', validated: 'topay', paid: 'paid' })[v.status];
+const stage = (v) => ({ todo: 'todo', delivered: isAdmin() ? 'found' : 'topay', validated: 'topay', paid: 'paid' })[v.status];
 const inTab = (v, t) => stage(v) === t && (t === 'todo' || isAdmin() || v.userId === me.id);
-// Dans « À trouver » : mes réservations, puis les véhicules libres, puis ceux pris par les autres.
-const rank = (v) => (v.status !== 'reserved' ? 1 : v.userId === me.id ? 0 : 2);
 function stateText(v) {
   const own = v.userId === me.id, who = v.user || 'un ancien compte';
-  if (v.status === 'reserved') return own ? 'Réservé par toi' : `Réservé par ${who}`;
   if (v.status === 'delivered') return isAdmin() ? `Trouvé par ${own ? 'toi' : who}` : 'En attente de validation';
   if (!isAdmin()) return v.status === 'paid' ? 'Payé' : 'Validé, paiement à venir';
   return `${v.status === 'paid' ? 'Payé à' : 'À payer à'} ${own ? 'toi' : who}`;
@@ -190,7 +187,7 @@ function draw() {
   // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
   $find.hidden = vehicles.length < 8 && !query;
   const q = fold(query.trim());
-  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q))).sort((x, y) => rank(x) - rank(y));
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
   const els = shown.map((v) => {
     const sig = JSON.stringify(v), old = cards.get(v.id);
     if (old?.sig === sig) return old.el;
@@ -209,7 +206,7 @@ function empty(q) {
   return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
 }
 
-const DONE = { reserve: 'Réservé pour toi.', cancel: 'Réservation annulée.', deliver: 'Trouvé. Un admin doit le valider.', undeliver: 'De nouveau réservé pour toi.', release: 'Véhicule libéré.', refuse: 'Refusé, de nouveau réservé.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
+const DONE = { found: 'Trouvé. Un admin doit le valider.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
 const act = (v, name) => (e) => busy(e.currentTarget, async () => {
   try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); } finally { await refresh(); }
 });
@@ -217,13 +214,9 @@ const act = (v, name) => (e) => busy(e.currentTarget, async () => {
 function choices(v) {
   const own = v.userId === me.id, admin = isAdmin(), more = [];
   let main = null;
-  if (v.status === 'todo') main = ['Réserver', 'reserve', 'main'];
-  if (v.status === 'reserved') {
-    if (own) { main = ['Je l’ai trouvé', 'deliver', 'main']; more.push(['Annuler ma réservation', 'cancel']); } else if (admin) more.push(['Libérer le véhicule', 'release']);
-  }
+  if (v.status === 'todo') main = ['Je l’ai trouvé', 'found', 'main'];
   if (v.status === 'delivered') {
-    if (admin) { main = ['Valider', 'validate', 'main']; more.push(['Refuser', 'refuse'], ['Libérer le véhicule', 'release']); }
-    if (own) more.push(['Pas encore trouvé', 'undeliver']);
+    if (admin) { main = ['Valider', 'validate', 'main']; more.push(['Remettre à trouver', 'refuse']); } else if (own) main = ['Je l’ai perdu', 'lost', ''];
   }
   if (v.status === 'validated' && admin) { main = ['Marquer payé', 'pay', 'main']; more.push(['Annuler la validation', 'unvalidate'], ['Remettre à trouver', 'reopen']); }
   if (v.status === 'paid' && admin) more.push(['Pas encore payé', 'unpay'], ['Remettre à trouver', 'reopen']);

@@ -38,20 +38,23 @@ async function boot(t, opts = {}) {
   return { app, dir, base, client, login, admin, list, fetched };
 }
 
-test('réservation : un seul gagnant, puis livraison, validation et compteur', async (t) => {
+test('trouvé : un seul gagnant, perdu, puis validation, paiement et compteur', async (t) => {
   const { admin, login, list } = await boot(t);
   const [lea, tom] = [await login('lea'), await login('Tom')];
   const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).body.ids[0];
-  const both = await Promise.all([lea('POST', `/api/vehicles/${id}/reserve`), tom('POST', `/api/vehicles/${id}/reserve`)]);
+  const both = await Promise.all([lea('POST', `/api/vehicles/${id}/found`), tom('POST', `/api/vehicles/${id}/found`)]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
   const [win, lose] = both[0].status === 200 ? [lea, tom] : [tom, lea];
-  for (const a of ['cancel', 'deliver']) assert.equal((await lose('POST', `/api/vehicles/${id}/${a}`)).status, 409);
-  assert.equal((await win('POST', `/api/vehicles/${id}/cancel`)).status, 200);
-  assert.equal((await win('POST', `/api/vehicles/${id}/reserve`)).status, 200);
-  assert.equal((await win('POST', `/api/vehicles/${id}/deliver`)).status, 200);
-  for (const a of ['validate', 'release', 'refuse']) assert.equal((await win('POST', `/api/vehicles/${id}/${a}`)).status, 403);
+  assert.equal((await lose('POST', `/api/vehicles/${id}/lost`)).status, 409);
+  assert.equal((await win('POST', `/api/vehicles/${id}/lost`)).status, 200);
+  assert.deepEqual([(await list())[0].status, (await list())[0].userId], ['todo', null]);
+  await lose('POST', `/api/vehicles/${id}/found`);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/refuse`)).status, 200); assert.equal((await list())[0].status, 'todo');
+  assert.equal((await win('POST', `/api/vehicles/${id}/found`)).status, 200);
+  for (const a of ['validate', 'refuse']) assert.equal((await win('POST', `/api/vehicles/${id}/${a}`)).status, 403);
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 200);
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 409);
+  assert.equal((await win('POST', `/api/vehicles/${id}/lost`)).status, 409);
   const top = async () => (await lea('GET', '/api/scores')).body[0];
   assert.equal((await top()).deliveries, 1);
   await admin('POST', `/api/vehicles/${id}/unvalidate`); assert.equal((await top()).deliveries, 0);
@@ -82,11 +85,11 @@ test('comptes : désactivation, mots de passe et essais limités', async (t) => 
   const { admin, login, client, list } = await boot(t);
   const lea = await login('Lea');
   const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan' }] })).body.ids[0];
-  await lea('POST', `/api/vehicles/${id}/reserve`);
+  await lea('POST', `/api/vehicles/${id}/found`);
   const uid = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
   assert.equal((await admin('PATCH', `/api/users/${uid}`, { active: false })).status, 200);
   assert.equal((await lea('GET', '/api/me')).status, 401);
-  assert.equal((await list())[0].status, 'todo');
+  assert.equal((await list())[0].status, 'delivered');
   assert.equal((await admin('PATCH', '/api/users/1', { role: 'pm' })).status, 400);
   assert.equal((await admin('POST', '/api/users', { name: 'TOM', role: 'pm', password: 'motdepasse' })).status, 409);
   const tom = await login('Tom');
@@ -103,7 +106,7 @@ test('comptes : suppression après désactivation, historique gardé', async (t)
   const users = async () => (await admin('GET', '/api/users')).body, id = async (n) => (await users()).find((u) => u.name === n).id;
   const [lea, tom] = [await id('Lea'), await id('Tom')], l = await login('Lea');
   const v = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan' }] })).body.ids[0];
-  for (const a of ['reserve', 'deliver']) await l('POST', `/api/vehicles/${v}/${a}`);
+  await l('POST', `/api/vehicles/${v}/found`);
   await admin('POST', `/api/vehicles/${v}/validate`);
   assert.equal((await l('DELETE', `/api/users/${tom}`)).status, 403);
   assert.equal((await admin('DELETE', `/api/users/${lea}`)).status, 409);
@@ -139,7 +142,10 @@ test('super admin : seul à gérer les admins, et protégé', async (t) => {
   assert.equal((await admin('PATCH', `/api/users/${tom}`, { role: 'pm' })).status, 200);
   // Une base de la première version reçoit son super admin à l'ouverture.
   app.db.exec('ALTER TABLE users DROP COLUMN super');
-  const db = openDb(dir); assert.deepEqual(db.prepare('SELECT name FROM users WHERE super = 1').all().map((u) => u.name), ['Boss']); db.close();
+  // Et un véhicule réservé avant l'abandon des réservations redevient à trouver.
+  app.db.exec(`INSERT INTO vehicles (name, status, user_id, created_at, changed_at) VALUES ('Ancien', 'reserved', ${lea}, 0, 0)`);
+  const db = openDb(dir); assert.deepEqual(db.prepare('SELECT name FROM users WHERE super = 1').all().map((u) => u.name), ['Boss']);
+  const old = db.prepare("SELECT status, user_id FROM vehicles WHERE name = 'Ancien'").get(); assert.deepEqual([old.status, old.user_id], ['todo', null]); db.close();
 });
 
 test('prix des pièces : réglés par les admins seulement', async (t) => {
