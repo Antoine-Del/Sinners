@@ -1,3 +1,4 @@
+import * as fx from './fx.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
@@ -70,31 +71,21 @@ const field = (label, input, hint) => { input.id ||= `f${Math.random().toString(
 const noPhoto = (msg) => h('div.none', icon('car'), msg && h('span', msg));
 
 // ---------- marque ----------
-/** Le crâne ailé, en une couleur. Chaque aile est à part pour pouvoir battre. */
-function skull() {
-  const el = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.entries(at).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
-  const s = el('svg', { class: 'skull', viewBox: '-98 -14 196 132', 'aria-hidden': 'true' }), left = el('g', { transform: 'scale(-1 1)' });
-  left.append(el('use', { href: '#m-wing', class: 'wing' }));
-  s.append(el('use', { href: '#m-face' }), el('use', { href: '#m-wing', class: 'wing' }), left);
-  return s;
-}
+const { skull, fullLogo } = fx;
 const mark = () => [skull(), h('span.word', 'Sinners')];
-const fullLogo = () => h('img.logo', { src: '/logo.svg', alt: 'Sinners, San Andreas', width: 402, height: 464 });
-/** Un battement d'ailes dans l'en-tête quand un véhicule est trouvé. */
-function flap() {
-  const s = document.querySelector('.top .skull'); if (!s) return;
-  s.classList.remove('flap'); s.getBoundingClientRect(); s.classList.add('flap');
-}
 
 // ---------- connexion ----------
 function loginView() {
   const name = h('input', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, required: true });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Se connecter');
-  $app.replaceChildren(h('main.login', h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-    me = await api('POST', '/api/login', { name: name.value, password: pw.value });
+  const form = h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+    me = await api('POST', '/api/login', { name: name.value, password: pw.value }).catch((e) => { fx.refused(form); throw e; });
+    await fx.enter(form);
     tab = 'todo'; query = ''; asPm = false; sessionStorage.removeItem('vue-pm'); location.hash = ''; render();
-  }, err); } }, h('h1.brand', fullLogo()), field('Identifiant', name), field('Mot de passe', pw), err, go)));
+  }, err); } }, h('h1.brand', fullLogo()), field('Identifiant', name), field('Mot de passe', pw), err, go);
+  $app.replaceChildren(h('main.login', form));
+  fx.assemble(form);
 }
 
 // ---------- recharger ----------
@@ -138,6 +129,7 @@ function render() {
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
+  fx.page(main);
 }
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
@@ -191,6 +183,7 @@ async function refresh() {
   }
   again();
 }
+let drawnTab = null;
 function draw() {
   if (!vehicles || !$grid) return;
   const TABS = tabsFor();
@@ -208,9 +201,14 @@ function draw() {
   });
   if (!els.length) return $grid.replaceChildren(empty(q));
   // Ne touche que ce qui change, pour garder le focus et la position de lecture.
-  const keep = new Set(els);
-  [...$grid.children].forEach((c) => { if (!keep.has(c)) c.remove(); });
-  els.forEach((el, i) => { if ($grid.children[i] !== el) $grid.insertBefore(el, $grid.children[i] || null); });
+  const keep = new Set(els), fresh = els.filter((el) => !el.isConnected), typing = $find.contains(document.activeElement);
+  const place = () => {
+    [...$grid.children].forEach((c) => { if (!keep.has(c)) c.remove(); });
+    els.forEach((el, i) => { if ($grid.children[i] !== el) $grid.insertBefore(el, $grid.children[i] || null); });
+  };
+  if (drawnTab === tab && !typing) fx.slide(els, place); else place();
+  drawnTab = tab;
+  if (!typing) fresh.forEach(fx.arrive);
 }
 function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
@@ -220,9 +218,13 @@ function empty(q) {
 }
 
 const DONE = { found: 'Trouvé. Un admin doit le valider.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
-const act = (v, name) => (e) => busy(e.currentTarget, async () => {
-  try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); if (name === 'found') flap(); } finally { await refresh(); }
-});
+const act = (v, name) => (e) => {
+  const card = e.currentTarget.closest('.v');
+  return busy(e.currentTarget, async () => {
+    clearTimeout(timer);
+    try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); await fx.after(name, card); } finally { await refresh(); fx.settle(card); }
+  });
+};
 /** Un seul bouton par carte ; le reste est dans le menu « … ». */
 function choices(v) {
   const own = v.userId === me.id, admin = isAdmin(), more = [];
@@ -396,6 +398,7 @@ async function scoresView(main) {
     box.replaceChildren(rows.length ? h('ol.rows', rows.map((r, i) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernier le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucun pour le moment')), !i && r.deliveries > 0 && skull(),
       h('span.n', String(r.deliveries), h('small', r.deliveries > 1 ? 'véhicules' : 'véhicule')))))
       : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès le premier véhicule validé.')));
+    if (rows.length) fx.tally(box.firstChild);
   } catch (e) { box.replaceChildren(h('p.error', e.message)); }
 }
 
@@ -477,5 +480,6 @@ addEventListener('online', checkBuild);
 checkBuild();
 addEventListener('hashchange', () => { closeDialogs(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me && $grid?.isConnected) refresh(); });
+await Promise.race([fx.ready, new Promise((r) => setTimeout(r, 2500))]);
 try { me = await api('GET', '/api/me'); } catch (e) { if (e.status !== 401) toast(e.message, true); }
 render();
