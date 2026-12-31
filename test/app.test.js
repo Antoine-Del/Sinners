@@ -98,6 +98,31 @@ test('comptes : désactivation, mots de passe et essais limités', async (t) => 
   assert.deepEqual([codes[0], codes[8]], [401, 429]);
 });
 
+test('comptes : suppression après désactivation, historique gardé', async (t) => {
+  const { admin, login, client } = await boot(t);
+  const users = async () => (await admin('GET', '/api/users')).body, id = async (n) => (await users()).find((u) => u.name === n).id;
+  const [lea, tom] = [await id('Lea'), await id('Tom')], l = await login('Lea');
+  const v = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan' }] })).body.ids[0];
+  for (const a of ['reserve', 'deliver']) await l('POST', `/api/vehicles/${v}/${a}`);
+  await admin('POST', `/api/vehicles/${v}/validate`);
+  assert.equal((await l('DELETE', `/api/users/${tom}`)).status, 403);
+  assert.equal((await admin('DELETE', `/api/users/${lea}`)).status, 409);
+  assert.equal((await admin('DELETE', '/api/users/1')).status, 403);
+  await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' });
+  await admin('POST', '/api/users', { name: 'Max', role: 'admin', password: 'motdepasse' });
+  const max = await id('Max'), ana = await login('Ana');
+  for (const u of [lea, tom, max]) assert.equal((await admin('PATCH', `/api/users/${u}`, { active: false })).status, 200);
+  assert.equal((await ana('DELETE', `/api/users/${max}`)).status, 403);
+  assert.equal((await ana('DELETE', `/api/users/${tom}`)).status, 200);
+  for (const u of [lea, max]) assert.equal((await admin('DELETE', `/api/users/${u}`)).status, 200);
+  assert.deepEqual((await users()).map((u) => u.name).sort(), ['Ana', 'Boss']);
+  assert.equal((await admin('PATCH', `/api/users/${lea}`, { active: true })).status, 404);
+  const top = (await admin('GET', '/api/scores')).body[0];
+  assert.deepEqual([top.name, top.deliveries], ['Lea (supprimé)', 1]);
+  assert.equal((await client()('POST', '/api/login', { name: 'Lea (supprimé)', password: '' })).status, 401);
+  assert.equal((await admin('POST', '/api/users', { name: 'Lea', role: 'pm', password: 'motdepasse' })).status, 200);
+});
+
 test('super admin : seul à gérer les admins, et protégé', async (t) => {
   const { app, dir, admin, login } = await boot(t);
   assert.equal((await admin('GET', '/api/me')).body.super, 1);

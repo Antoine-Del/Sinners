@@ -419,9 +419,14 @@ function newUserDialog(done) {
 function userDialog(u, done) {
   const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
+  let armed = false;
+  const del = !u.active && button('Supprimer le compte', 'danger', () => {
+    if (!armed) { armed = true; del.textContent = 'Confirmer la suppression'; setTimeout(() => { armed = false; del.textContent = 'Supprimer le compte'; }, 4000); return; }
+    busy(del, async () => { await api('DELETE', `/api/users/${u.id}`); d.close(); toast(`Compte ${u.name} supprimé.`); await done(); }, err);
+  });
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
     me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
-    h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go)));
+    h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go, del)));
 }
 
 // ---------- réglages ----------

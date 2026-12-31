@@ -64,5 +64,7 @@ export function openDb(dir) {
   }
   // « Payé » est une date à part : la contrainte sur status ne change pas.
   if (!db.prepare('PRAGMA table_info(vehicles)').all().some((c) => c.name === 'paid_at')) db.exec('ALTER TABLE vehicles ADD COLUMN paid_at INTEGER');
+  // Compte supprimé qui garde un historique : la ligne reste, invisible dans la liste des comptes.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted')) db.exec('ALTER TABLE users ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   return db;
 }
