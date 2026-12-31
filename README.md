@@ -32,7 +32,7 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 
 - Le premier compte créé est le super admin : lui seul nomme, modifie ou retire les admins, et personne d'autre ne peut toucher à son compte. Un admin gère la liste, les livraisons et les comptes PM.
 - « Vue Petite Main » change seulement l'affichage : une réservation faite dans cette vue est réelle.
-- Une ligne = un véhicule et sa quantité, réservée en entier par une seule personne.
+- Une ligne = un véhicule, réservé par une seule personne.
 - Statuts : à trouver → réservé → livré → validé. La validation ajoute une livraison au compteur.
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.

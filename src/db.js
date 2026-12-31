@@ -26,6 +26,7 @@ export function openDb(dir) {
       id INTEGER PRIMARY KEY,
       model TEXT,
       name TEXT NOT NULL,
+      -- Plus utilisée : une ligne vaut un véhicule.
       qty INTEGER NOT NULL DEFAULT 1 CHECK (qty BETWEEN 1 AND 999),
       status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','reserved','delivered','validated')),
       user_id INTEGER REFERENCES users(id),

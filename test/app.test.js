@@ -41,7 +41,7 @@ async function boot(t, opts = {}) {
 test('réservation : un seul gagnant, puis livraison, validation et compteur', async (t) => {
   const { admin, login, list } = await boot(t);
   const [lea, tom] = [await login('lea'), await login('Tom')];
-  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 3 }] })).body.ids[0];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).body.ids[0];
   const both = await Promise.all([lea('POST', `/api/vehicles/${id}/reserve`), tom('POST', `/api/vehicles/${id}/reserve`)]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
   const [win, lose] = both[0].status === 200 ? [lea, tom] : [tom, lea];
@@ -53,7 +53,7 @@ test('réservation : un seul gagnant, puis livraison, validation et compteur', a
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 200);
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 409);
   const top = async () => (await lea('GET', '/api/scores')).body[0];
-  assert.equal((await top()).deliveries, 1); assert.equal((await top()).vehicles, 3);
+  assert.equal((await top()).deliveries, 1);
   await admin('POST', `/api/vehicles/${id}/unvalidate`); assert.equal((await top()).deliveries, 0);
   await admin('POST', `/api/vehicles/${id}/validate`);
   await admin('POST', `/api/vehicles/${id}/reopen`);
@@ -65,7 +65,7 @@ test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
   const { client, login, admin, base } = await boot(t);
   const anon = client(), lea = await login('Lea');
   for (const p of ['/api/vehicles', '/api/me', '/api/scores', `/photos/${'a'.repeat(32)}.png`]) assert.equal((await anon('GET', p)).status, 401);
-  const id = (await admin('POST', '/api/vehicles', { items: [{ name: 'Moddée', qty: 1 }] })).body.ids[0];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ name: 'Moddée' }] })).body.ids[0];
   for (const [m, p] of [['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['POST', '/api/vehicles'], ['POST', '/api/match'], ['PATCH', `/api/vehicles/${id}`], ['DELETE', `/api/vehicles/${id}`], ['PUT', `/api/vehicles/${id}/photo/front`], ['GET', '/api/catalog?q=a']]) assert.equal((await lea(m, p)).status, 403, `${m} ${p}`);
   assert.equal((await admin('DELETE', `/api/vehicles/${id}`, {}, { 'sec-fetch-site': 'same-site' })).status, 403);
   assert.equal((await fetch(`${base}/../src/app.js`)).status, 404);
@@ -75,7 +75,7 @@ test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
 test('comptes : désactivation, mots de passe et essais limités', async (t) => {
   const { admin, login, client, list } = await boot(t);
   const lea = await login('Lea');
-  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan', qty: 1 }] })).body.ids[0];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'sultan' }] })).body.ids[0];
   await lea('POST', `/api/vehicles/${id}/reserve`);
   const uid = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
   assert.equal((await admin('PATCH', `/api/users/${uid}`, { active: false })).status, 200);
@@ -125,7 +125,7 @@ test('prix des pièces : réglés par les admins seulement', async (t) => {
 
 test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {
   const { app, admin, list, fetched, dir } = await boot(t);
-  await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 1 }, { model: 'adder', qty: 2 }, { name: 'Bmw M4 moddée', qty: 1 }] });
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'adder' }, { name: 'Bmw M4 moddée' }] });
   await admin('GET', '/api/catalog/adder');
   await app.photos.idle();
   assert.equal(fetched.length, 2); assert.equal(new Set(fetched).size, 2);
@@ -149,7 +149,7 @@ test('photos : panne passagère réessayée, photo disparue remplacée par celle
     if (down) throw new Error('réseau');
     return png(5);
   } });
-  await admin('POST', '/api/vehicles', { items: [{ model: 'adder', qty: 1 }] });
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] });
   await app.photos.idle(); assert.equal((await list())[0].photos, 'pending');
   down = false; app.photos.resume(); await app.photos.idle();
   const [v] = await list(); assert.ok(v.front); assert.equal(v.rear, null); assert.equal(v.photos, 'done');
@@ -162,8 +162,8 @@ test('liens : le réseau interne est inaccessible', async () => {
 });
 
 test('liste collée et recherche', () => {
-  const cases = { 'Sultan x2': ['Sultan', 2], '2x Adder': ['Adder', 2], '3 T20': ['T20', 3], '- Elegy RH8': ['Elegy RH8', 1], '811': ['811', 1], '1. Kuruma': ['Kuruma', 1], 'Zentorno (4)': ['Zentorno', 4], 'Bati 801': ['Bati 801', 1], 'Banshee : 2': ['Banshee', 2], '190z': ['190z', 1], 'Kuruma - 3': ['Kuruma', 3], 'Sultan 2': ['Sultan', 2], 'x2 Sultan': ['Sultan', 2], 'BMW M4': ['BMW M4', 1], 'Audi RS 6': ['Audi RS 6', 1] };
-  for (const [line, [name, qty]] of Object.entries(cases)) assert.deepEqual(parseLine(line), { name, qty }, line);
+  const cases = { 'Sultan x2': ['Sultan'], '2x Adder': ['Adder'], '3 T20': ['T20'], '- Elegy RH8': ['Elegy RH8'], '811': ['811'], '1. Kuruma': ['Kuruma'], 'Zentorno (4)': ['Zentorno'], 'Bati 801': ['Bati 801'], 'Banshee : 2': ['Banshee'], '190z': ['190z'], 'Kuruma - 3': ['Kuruma'], 'Sultan 2': ['Sultan'], 'x2 Sultan': ['Sultan'], 'BMW M4': ['BMW M4'], 'Audi RS 6': ['Audi RS 6'] };
+  for (const [line, [name]] of Object.entries(cases)) assert.equal(parseLine(line), name, line);
   const r = matchList('sultan rs\nadder, T20\n\nZentorrno\nbmw m4 comp');
   assert.deepEqual(r.map((x) => [x.options[0]?.model, x.sure]), [['sultanrs', true], ['adder', true], ['t20', true], ['zentorno', false], [undefined, false]]);
   assert.equal(search('elegy2')[0].n, 'Elegy RH8'); assert.equal(search('truffade add')[0].m, 'adder');

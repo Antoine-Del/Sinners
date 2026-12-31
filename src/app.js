@@ -48,7 +48,6 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
 
   // ---------- validation ----------
   const text = (v, label, max = 80) => { const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''; need(s, `${label} est vide.`); need(s.length <= max, `${label} est trop long (${max} caractères maximum).`); return s; };
-  const qty = (v) => { need(Number.isInteger(v) && v >= 1 && v <= 999, 'La quantité doit être entre 1 et 999.'); return v; };
   const price = (v) => { need(Number.isInteger(v) && v >= 0 && v <= 999_999_999, 'Le prix doit être un nombre entier entre 0 et 999 999 999 $.'); return v; };
   const password = (v) => { need(typeof v === 'string' && v.length >= 8 && v.length <= 200, 'Le mot de passe doit faire au moins 8 caractères.'); return v; };
   const role = (v) => { need(v === 'admin' || v === 'pm', 'Rôle inconnu.'); return v; };
@@ -59,10 +58,10 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     const c = b.model ? model(b.model) : null;
     need(!b.model || c, 'Ce modèle est inconnu.');
     const now = Date.now();
-    const r = run('INSERT INTO vehicles (model, name, qty, created_at, changed_at) VALUES (?,?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), qty(b.qty), now, now);
+    const r = run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), now, now);
     return Number(r.lastInsertRowid);
   }
-  const listVehicles = () => all(`SELECT v.id, v.model, v.name, v.qty, v.status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
+  const listVehicles = () => all(`SELECT v.id, v.model, v.name, v.status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.created_at DESC, v.id DESC`)
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
 
@@ -88,7 +87,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     validate: { admin: true, do: (id) => tx(() => {
       move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Cette livraison a déjà été traitée.');
       const v = vehicle(id);
-      run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,?,?)', id, v.user_id, v.name, v.qty, Date.now());
+      run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', id, v.user_id, v.name, Date.now());
     }) },
     unvalidate: { admin: true, do: (id) => tx(() => {
       move(id, { sql: "status = 'validated'" }, "status = 'delivered'", [], 'Ce véhicule n’est plus validé.');
@@ -129,9 +128,9 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
   });
 
   on('GET', '/api/vehicles', 'user', ({ url }) => (url.searchParams.get('v') === String(version) ? { version, same: true } : { version, vehicles: listVehicles() }));
-  on('GET', '/api/scores', 'user', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, COALESCE(SUM(d.qty), 0) AS vehicles, MAX(d.validated_at) AS last
+  on('GET', '/api/scores', 'user', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
     FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
-    ORDER BY deliveries DESC, vehicles DESC, u.name COLLATE NOCASE`));
+    ORDER BY deliveries DESC, u.name COLLATE NOCASE`));
   on('POST', '/api/vehicles/:id/:word', 'user', ({ params: [id, name], me }) => {
     const a = Object.hasOwn(actions, name) && actions[name];
     need(a, 'Action inconnue.', 404);
@@ -154,11 +153,10 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return { ids };
   });
   on('PATCH', '/api/vehicles/:id', 'admin', ({ params: [id], body }) => {
-    const v = vehicle(+id), name = text(body.name, 'Le nom'), n = qty(body.qty);
-    // Une livraison déjà comptée garde sa quantité : on la corrige avec le véhicule.
+    const v = vehicle(+id), name = text(body.name, 'Le nom');
     tx(() => {
-      run('UPDATE vehicles SET name = ?, qty = ? WHERE id = ?', name, n, v.id);
-      if (v.status === 'validated') run('UPDATE deliveries SET name = ?, qty = ? WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', name, n, v.id);
+      run('UPDATE vehicles SET name = ? WHERE id = ?', name, v.id);
+      if (v.status === 'validated') run('UPDATE deliveries SET name = ? WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', name, v.id);
       if (!v.model && name !== v.name && !v.front && !v.rear) run("UPDATE vehicles SET photos = 'pending', tries = 0 WHERE id = ?", v.id);
     });
     bump(); photos.queue(v.id);

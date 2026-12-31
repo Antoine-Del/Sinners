@@ -59,34 +59,34 @@ export function search(text, limit = 8) {
 const sameName = (text) => { const q = key(text); return catalog.some((v) => v.kn === q || v.kb === q); };
 const exact = (text) => { const q = key(text); const r = q && rank(q)[0]; return r && r.s <= 1 ? r.v : null; };
 
-/** Lit une ligne collée : « 2x Sultan », « Adder x3 », « - T20 (2) »… */
+/** Nom du véhicule dans une ligne collée. Une quantité (« 2x Sultan », « Adder x3 ») est retirée : une ligne vaut un véhicule. */
 export function parseLine(line) {
   const text = line.trim().replace(/^[-–—•*·>]+\s*/, '').replace(/^\d{1,3}[.)]\s+/, '').trim();
   if (!text) return null;
-  const got = (name, n) => (+n > 0 ? { name: name.trim(), qty: +n } : { name: text, qty: 1 });
+  const got = (name, n) => (+n > 0 ? name.trim() : text);
   // Quantité écrite sans ambiguïté.
   let m = /^x?(\d{1,3})\s*[x×*]\s*(.+)$/i.exec(text) || /^x(\d{1,3})\s+(.+)$/i.exec(text);
   if (m && !sameName(text)) return got(m[2], m[1]);
   m = /^(.+?)(?:\s*\(\s*[x×]?\s*(\d{1,3})\s*\)|\s*[:=]\s*(\d{1,3})|\s*[×*]\s*(\d{1,3})|\s+x\s*(\d{1,3})|\s+(\d{1,3})\s*[x×])$/i.exec(text);
   if (m) return got(m[1], m[2] || m[3] || m[4] || m[5] || m[6]);
   // « 811 », « 190z » ou « Bati 801 » sont des noms : ils passent avant une quantité devinée.
-  if (sameName(text)) return { name: text, qty: 1 };
+  if (sameName(text)) return text;
   m = /^(\d{1,3})\s+(.+)$/.exec(text);
   if (m) return got(m[2], m[1]);
   m = /^(.+?)\s+(?:[-–]\s*)?(\d{1,3})$/.exec(text);
   if (m && exact(m[1])) return got(m[1], m[2]);
-  return { name: text, qty: 1 };
+  return text;
 }
 
 export function matchList(text) {
   const out = [];
   for (const line of text.split(/[\n,;]+/)) {
     const p = parseLine(line);
-    if (!p || !p.name || out.length >= 200) continue;
-    const name = p.name.slice(0, 80);
+    if (!p || out.length >= 200) continue;
+    const name = p.slice(0, 80);
     const ranked = rank(key(name) || '?').slice(0, 6);
     const sure = ranked.length > 0 && ranked[0].s <= 1;
-    out.push({ raw: name, qty: p.qty, sure, options: ranked.map((x) => pub(x.v)) });
+    out.push({ raw: name, sure, options: ranked.map((x) => pub(x.v)) });
   }
   return out;
 }
