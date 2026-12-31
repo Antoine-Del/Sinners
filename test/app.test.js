@@ -56,6 +56,12 @@ test('réservation : un seul gagnant, puis livraison, validation et compteur', a
   assert.equal((await top()).deliveries, 1);
   await admin('POST', `/api/vehicles/${id}/unvalidate`); assert.equal((await top()).deliveries, 0);
   await admin('POST', `/api/vehicles/${id}/validate`);
+  assert.equal((await win('POST', `/api/vehicles/${id}/pay`)).status, 403);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/pay`)).status, 200);
+  assert.equal((await list())[0].status, 'paid');
+  for (const a of ['pay', 'unvalidate']) assert.equal((await admin('POST', `/api/vehicles/${id}/${a}`)).status, 409);
+  await admin('POST', `/api/vehicles/${id}/unpay`); assert.equal((await list())[0].status, 'validated');
+  await admin('POST', `/api/vehicles/${id}/pay`);
   await admin('POST', `/api/vehicles/${id}/reopen`);
   assert.equal((await list())[0].status, 'todo'); assert.equal((await top()).deliveries, 1);
   await admin('DELETE', `/api/vehicles/${id}`); assert.equal((await top()).deliveries, 1);

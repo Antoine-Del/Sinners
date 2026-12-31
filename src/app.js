@@ -61,7 +61,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     const r = run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), now, now);
     return Number(r.lastInsertRowid);
   }
-  const listVehicles = () => all(`SELECT v.id, v.model, v.name, v.status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
+  const listVehicles = () => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.created_at DESC, v.id DESC`)
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
 
@@ -90,11 +90,13 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
       run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', id, v.user_id, v.name, Date.now());
     }) },
     unvalidate: { admin: true, do: (id) => tx(() => {
-      move(id, { sql: "status = 'validated'" }, "status = 'delivered'", [], 'Ce véhicule n’est plus validé.');
+      move(id, { sql: "status = 'validated' AND paid_at IS NULL" }, "status = 'delivered'", [], 'Ce véhicule n’est plus à payer.');
       run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
     }) },
+    pay: { admin: true, do: (id) => move(id, { sql: "status = 'validated' AND paid_at IS NULL" }, 'paid_at = ?', [Date.now()], 'Ce véhicule n’est plus à payer.') },
+    unpay: { admin: true, do: (id) => move(id, { sql: 'paid_at IS NOT NULL' }, 'paid_at = NULL', [], 'Ce véhicule n’est plus marqué payé.') },
     // La livraison validée reste comptée, le véhicule redevient à trouver.
-    reopen: { admin: true, do: (id) => move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus validé.') },
+    reopen: { admin: true, do: (id) => move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus validé.') },
   };
 
   // ---------- routes ----------

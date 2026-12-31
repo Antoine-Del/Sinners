@@ -141,11 +141,19 @@ function accountDialog() {
 }
 
 // ---------- liste ----------
-const STATES = { todo: 'À trouver', reserved: 'Réservé', delivered: 'Livré', validated: 'Validé' };
-// Peu de filtres : chacun ne voit que ceux qui lui servent.
-const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['reserved', 'Réservés'], ['delivered', 'À valider'], ['validated', 'Validés']] : [['todo', 'À trouver'], ['mine', 'À moi'], ['all', 'Tout']]);
-const mine = (v) => v.userId === me.id && (v.status === 'reserved' || v.status === 'delivered');
-const inTab = (v, t) => (t === 'all' ? true : t === 'mine' ? mine(v) : v.status === t);
+// Un admin suit tous les véhicules. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
+const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer'], ['paid', 'Payé']] : [['todo', 'À trouver'], ['topay', 'À payer'], ['paid', 'Payé']]);
+const stage = (v) => ({ todo: 'todo', reserved: 'todo', delivered: isAdmin() ? 'found' : 'topay', validated: 'topay', paid: 'paid' })[v.status];
+const inTab = (v, t) => stage(v) === t && (t === 'todo' || isAdmin() || v.userId === me.id);
+// Dans « À trouver » : mes réservations, puis les véhicules libres, puis ceux pris par les autres.
+const rank = (v) => (v.status !== 'reserved' ? 1 : v.userId === me.id ? 0 : 2);
+function stateText(v) {
+  const own = v.userId === me.id, who = v.user || 'un ancien compte';
+  if (v.status === 'reserved') return own ? 'Réservé par toi' : `Réservé par ${who}`;
+  if (v.status === 'delivered') return isAdmin() ? `Trouvé par ${own ? 'toi' : who}` : 'En attente de validation';
+  if (!isAdmin()) return v.status === 'paid' ? 'Payé' : 'Validé, paiement à venir';
+  return `${v.status === 'paid' ? 'Payé à' : 'À payer à'} ${own ? 'toi' : who}`;
+}
 let $tabs, $grid, $find;
 
 function listView(main) {
@@ -182,7 +190,7 @@ function draw() {
   // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
   $find.hidden = vehicles.length < 8 && !query;
   const q = fold(query.trim());
-  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q))).sort((x, y) => rank(x) - rank(y));
   const els = shown.map((v) => {
     const sig = JSON.stringify(v), old = cards.get(v.id);
     if (old?.sig === sig) return old.el;
@@ -197,11 +205,11 @@ function draw() {
 function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
-      : { todo: ['Tout est pris', 'Aucun véhicule à trouver pour le moment.'], mine: ['Rien en cours pour toi', 'Réserve un véhicule dans « À trouver ».'], reserved: ['Aucune réservation', 'Les véhicules réservés apparaissent ici.'], delivered: ['Aucune livraison à valider', 'Les véhicules livrés attendent ici la validation d’un admin.'], validated: ['Rien de validé', 'Les livraisons validées apparaissent ici.'] }[tab];
+      : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: ['Rien à valider', 'Les véhicules trouvés par les PM arrivent ici.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules validés arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: isAdmin() ? ['Rien de payé', 'Les véhicules payés arrivent ici.'] : ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
   return h('div.empty', icon('car', 'i'), h('h2', t), h('p', p));
 }
 
-const DONE = { reserve: 'Réservé pour toi.', cancel: 'Réservation annulée.', deliver: 'Déclaré livré.', undeliver: 'De nouveau réservé pour toi.', release: 'Véhicule libéré.', refuse: 'Livraison refusée.', validate: 'Livraison validée.', unvalidate: 'Validation annulée.', reopen: 'De nouveau à trouver.' };
+const DONE = { reserve: 'Réservé pour toi.', cancel: 'Réservation annulée.', deliver: 'Trouvé. Un admin doit le valider.', undeliver: 'De nouveau réservé pour toi.', release: 'Véhicule libéré.', refuse: 'Refusé, de nouveau réservé.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
 const act = (v, name) => (e) => busy(e.currentTarget, async () => {
   try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); } finally { await refresh(); }
 });
@@ -211,13 +219,14 @@ function choices(v) {
   let main = null;
   if (v.status === 'todo') main = ['Réserver', 'reserve', 'main'];
   if (v.status === 'reserved') {
-    if (own) { main = ['Déclarer livré', 'deliver', 'main']; more.push(['Annuler ma réservation', 'cancel']); } else if (admin) main = ['Libérer', 'release', ''];
+    if (own) { main = ['Je l’ai trouvé', 'deliver', 'main']; more.push(['Annuler ma réservation', 'cancel']); } else if (admin) more.push(['Libérer le véhicule', 'release']);
   }
   if (v.status === 'delivered') {
-    if (admin) { main = ['Valider la livraison', 'validate', 'main']; more.push(['Refuser la livraison', 'refuse'], ['Libérer le véhicule', 'release']); }
-    if (own) more.push(['Pas encore livré', 'undeliver']);
+    if (admin) { main = ['Valider', 'validate', 'main']; more.push(['Refuser', 'refuse'], ['Libérer le véhicule', 'release']); }
+    if (own) more.push(['Pas encore trouvé', 'undeliver']);
   }
-  if (v.status === 'validated' && admin) more.push(['Remettre à trouver', 'reopen'], ['Annuler la validation', 'unvalidate']);
+  if (v.status === 'validated' && admin) { main = ['Marquer payé', 'pay', 'main']; more.push(['Annuler la validation', 'unvalidate'], ['Remettre à trouver', 'reopen']); }
+  if (v.status === 'paid' && admin) more.push(['Pas encore payé', 'unpay'], ['Remettre à trouver', 'reopen']);
   return { main, more };
 }
 function menu(v, more) {
@@ -228,7 +237,6 @@ function menu(v, more) {
 }
 function card(v) {
   const { main, more } = choices(v);
-  const who = v.status === 'todo' ? '' : v.userId === me.id ? ' par toi' : v.user ? ` par ${v.user}` : '';
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
   const box = h('div.shot'), sides = h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` });
   const img = ([label, f]) => h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' });
@@ -244,7 +252,7 @@ function card(v) {
     h('div.head', h('h3', v.name), sides,
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
     h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
-    v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
+    v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), stateText(v)),
     main && button(main[0], main[2], act(v, main[1])));
 }
 function lightbox(v, shots) {
@@ -259,7 +267,7 @@ function thumb(model) {
   return box;
 }
 const subtitle = (o) => [o.brand, o.cls, o.model].filter(Boolean).join(' · ');
-const listed = (model, name) => vehicles?.some((v) => v.status !== 'validated' && (model ? v.model === model : !v.model && fold(v.name) === fold(name)));
+const listed = (model, name) => vehicles?.some((v) => !['validated', 'paid'].includes(v.status) && (model ? v.model === model : !v.model && fold(v.name) === fold(name)));
 
 function addDialog() {
   const d = dialog('Ajouter un véhicule');
@@ -376,12 +384,12 @@ function editDialog(v) {
 // ---------- compteur ----------
 async function scoresView(main) {
   const box = h('div', h('div.skeleton'));
-  main.append(h('div.narrow', heading('Livraisons validées'), box));
+  main.append(h('div.narrow', heading('Véhicules trouvés'), box));
   try {
     const rows = await api('GET', '/api/scores');
-    box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernière le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucune livraison validée')),
+    box.replaceChildren(rows.length ? h('ol.rows', rows.map((r) => h('li', h('span.who', r.name, r.id === me.id && ' (toi)', h('small', r.last ? `Dernier le ${new Date(r.last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : 'Aucun pour le moment')),
       h('span.n', String(r.deliveries), h('small', r.deliveries > 1 ? 'véhicules' : 'véhicule')))))
-      : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès la première livraison validée.')));
+      : h('div.empty', h('h2', 'Pas encore de PM'), h('p', 'Le compteur se remplit dès le premier véhicule validé.')));
   } catch (e) { box.replaceChildren(h('p.error', e.message)); }
 }
 
@@ -405,14 +413,14 @@ function newUserDialog(done) {
   const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
   const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done(); }, err); } },
-    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), me.super && field('Rôle', role, 'Un admin gère la liste, les livraisons et les comptes PM.'), err, h('footer', go)));
+    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), err, h('footer', go)));
   name.focus();
 }
 function userDialog(u, done) {
   const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
-    me.super && field('Rôle', role, 'Un admin gère la liste, les livraisons et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
+    me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
     h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go)));
 }
 
