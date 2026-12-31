@@ -1,1 +1,1 @@
-{"name":"sinners","private":true,"type":"module","engines":{"node":">=22.13"},"scripts":{"start":"node src/server.js","test":"node --test test/*.test.js"}}
+{"name":"sinners","private":true,"type":"module","engines":{"node":">=22.13"},"scripts":{"start":"node src/server.js","test":"node --test test/*.test.js"},"dependencies":{"sharp":"^0.35.6"}}

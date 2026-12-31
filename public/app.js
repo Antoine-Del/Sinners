@@ -204,21 +204,18 @@ function card(v) {
   const { main, more } = choices(v);
   const who = v.status === 'todo' ? '' : v.userId === me.id ? ' par toi' : v.user ? ` par ${v.user}` : '';
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
-  const box = h('div.shot');
+  const box = h('div.shot'), bar = h('div.bar');
   const img = ([label, f]) => h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' });
-  // La petite photo passe en grand quand on la touche.
   const paint = (i, focus) => {
-    const other = shots[1 - i];
-    const inset = other && h('button.inset', { type: 'button', 'aria-label': `Voir la vue ${other[0].toLowerCase()} de ${v.name}`, onclick: () => paint(1 - i, true) }, img(other));
-    box.replaceChildren(...[
-      shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'),
-      shots.length && h('span.cap', shots[i][0]), inset,
+    const tabs = shots.length > 1 && h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` }, shots.map(([label], j) => h('button', { type: 'button', 'aria-pressed': String(i === j), onclick: () => paint(j, true) }, label)));
+    box.replaceChildren(shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'));
+    bar.replaceChildren(...[tabs || h('span.muted', shots.length ? `Vue ${shots[0][0].toLowerCase()} seulement` : 'Aucune vue'),
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))].filter(Boolean));
-    if (focus) inset.focus({ preventScroll: true });
+    if (focus) tabs.children[i].focus({ preventScroll: true });
   };
   paint(0);
   return h('article.v', { 'data-s': v.status }, box,
-    h('div.body',
+    h('div.body', bar,
       h('div.head', h('div', h('h3', v.name), h('p', [v.brand, v.cls, v.model].filter(Boolean).join(' · ') || 'Véhicule moddé')),
         h('span.qty', { role: 'img', 'aria-label': `Quantité : ${v.qty}` }, h('small', '×'), String(v.qty))),
       h('p.state', icon(`s-${v.status}`, 's'), STATES[v.status] + who),
