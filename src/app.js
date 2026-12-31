@@ -127,7 +127,7 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     return {};
   });
 
-  on('GET', '/api/vehicles', 'user', ({ url }) => (url.searchParams.get('v') === String(version) ? { version, same: true } : { version, vehicles: listVehicles() }));
+  on('GET', '/api/vehicles', 'user', ({ url }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, vehicles: listVehicles() }));
   on('GET', '/api/scores', 'user', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
     FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
     ORDER BY deliveries DESC, u.name COLLATE NOCASE`));
