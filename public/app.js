@@ -110,6 +110,8 @@ const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
 function accountDialog() {
   const d = dialog(me.name);
+  const look = h('div.choice', { role: 'group', 'aria-label': 'Apparence' }, [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(theme.get() === k), onclick: (e) => { theme.set(k); [...look.children].forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label)));
+  d.append(h('p.muted.lab', 'Apparence'), look);
   const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true }), next = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Changer le mot de passe');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/password', { current: cur.value, next: next.value }); d.close(); toast('Mot de passe changé.'); }, err); } },
