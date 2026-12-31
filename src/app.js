@@ -72,20 +72,16 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
     need(r.changes === 1, conflict, 409);
   };
   const actions = {
-    reserve: { do: (id, me) => {
-      const r = run("UPDATE vehicles SET status = 'reserved', user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", me.id, Date.now(), id);
+    found: { do: (id, me) => {
+      const r = run("UPDATE vehicles SET status = 'delivered', user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", me.id, Date.now(), id);
       if (r.changes === 1) return;
-      const v = vehicle(id);
-      const who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
-      throw new Fail(409, v.user_id === me.id ? 'Tu as déjà réservé ce véhicule.' : `Trop tard, ${who} l’a déjà réservé.`);
+      const v = vehicle(id), who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
+      throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${who} l’a déjà trouvé.`);
     } },
-    cancel: { do: (id, me) => move(id, { sql: "status = 'reserved' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Cette réservation n’est plus à toi.') },
-    deliver: { do: (id, me) => move(id, { sql: "status = 'reserved' AND user_id = ?", args: [me.id] }, "status = 'delivered'", [], 'Cette réservation n’est plus à toi.') },
-    undeliver: { do: (id, me) => move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'reserved'", [], 'Cette livraison a déjà été traitée.') },
-    release: { admin: true, do: (id) => move(id, { sql: "status IN ('reserved','delivered')" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus réservé.') },
-    refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'reserved'", [], 'Cette livraison a déjà été traitée.') },
+    lost: { do: (id, me) => move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.') },
+    refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule a déjà été traité.') },
     validate: { admin: true, do: (id) => tx(() => {
-      move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Cette livraison a déjà été traitée.');
+      move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Ce véhicule a déjà été traité.');
       const v = vehicle(id);
       run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', id, v.user_id, v.name, Date.now());
     }) },
@@ -203,7 +199,6 @@ export async function createApp({ dir, admin, secure = true, photos: photoOpts =
       const r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
       need(u.id !== me.id || (r === 'admin' && active), 'Tu ne peux pas retirer tes propres droits.');
       run('UPDATE users SET role = ?, active = ?, hash = ? WHERE id = ?', r, active, hash ?? u.hash, u.id);
-      if (!active) run("UPDATE vehicles SET status = 'todo', user_id = NULL, changed_at = ? WHERE user_id = ? AND status = 'reserved'", Date.now(), u.id);
     });
     if ((hash || body.active === false) && +id !== me.id) sess.dropUser(+id);
     bump();
