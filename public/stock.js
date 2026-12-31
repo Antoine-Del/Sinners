@@ -3,6 +3,8 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   const nf = (n) => n.toLocaleString('fr-FR');
   // « 1 pochon », « 3 pochons » : les étapes sont saisies au pluriel, un seul mot perd son « s ».
   const label = (n, unit) => (n > 1 ? unit : unit.replace(/^(\S+)s$/, '$1')).toLowerCase();
+  const ICONS = { box: 'Carton', sprig: 'Branche', leaf: 'Feuille', pill: 'Gélule', cloud: 'Nuage', gem: 'Cristal', cash: 'Argent', gun: 'Arme', ammo: 'Munitions', bottle: 'Bouteille', key: 'Clé', tool: 'Outil' };
+  const sign = (name) => icon(`g-${ICONS[name] ? name : 'box'}`, 'g');
   const load = () => api('GET', '/api/stock');
   const has = (set, item) => item.units.some((u) => set[u.id]);
   const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
@@ -27,11 +29,11 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
       const pick = (id) => { only = only === id ? null : id; draw(data); box.querySelector(`[data-item="${id}"]`)?.focus({ preventScroll: true }); };
       box.replaceChildren(
         h('div.sums',
-          h('div', h('p.muted', 'Argent'), h('p.sum', money(cash)), max > 0 && h('p.muted', `sur ${money(max)}`)),
+          h('div', h('p.muted.tag', sign('cash'), 'Argent'), h('p.sum', money(cash)), max > 0 && h('p.muted', `sur ${money(max)}`)),
           h('div', h('p.muted', 'Valeur marchande'), (!held.length || missing < held.length) && h('p.sum', money(sum(held, (u) => total(u) * (u.price || 0)))),
             missing ? h('p.muted', `${missing} prix à mettre dans `, h('a', { href: '#reglages' }, 'Réglages')) : h('p.muted', 'Hors réserve'))),
         h('div.totals', { role: 'group', 'aria-label': 'Stock total, filtrer par item' }, items.map((i) => h('button', { type: 'button', 'data-item': i.id, 'aria-pressed': String(i.id === only), onclick: () => pick(i.id) },
-          h('b', i.name),
+          h('b.tag', sign(i.icon), i.name),
           h('span.steps', i.units.map((u) => { const n = total(u); return h(n ? 'span' : 'span.zero', h('strong', nf(n)), ` ${label(n, u.name)}`); })),
           has(Object.fromEntries(i.units.map((u) => [u.id, total(u, 'reserve')])), i) && h('small', `Réserve : ${i.units.filter((u) => total(u, 'reserve')).map((u) => `${nf(total(u, 'reserve'))} ${label(total(u, 'reserve'), u.name)}`).join(', ')}`)))),
         h('div.section', h('h2', item ? `Où est : ${item.name}` : 'Appartements'), item && button('Tout voir', 'quiet', () => pick(only))),
@@ -40,7 +42,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     refresh();
   }
   function place(p, items, edit) {
-    const line = (i, set, reserve) => has(set, i) && h(reserve ? 'li.apart' : 'li', h('span', i.name, reserve && h('small', 'réserve')),
+    const line = (i, set, reserve) => has(set, i) && h(reserve ? 'li.apart' : 'li', h('span.tag', sign(i.icon), h('span', i.name, reserve && h('small', 'réserve'))),
       h('span.steps', i.units.filter((u) => set[u.id]).map((u) => h('span', h('strong', nf(set[u.id])), ` ${label(set[u.id], u.name)}`))));
     const lines = items.flatMap((i) => [line(i, p.stock), line(i, p.reserve, true)]).filter(Boolean);
     const over = p.max !== null && p.cash > p.max;
@@ -54,7 +56,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   function editDialog(p, items, first, done) {
     const d = dialog(p.name, '.place-edit'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
     const row = (key, name, now, change, item) => ({ key, name, now, change, raw: '', item });
-    const parts = [{ id: 0, name: 'Argent', mode: 'add', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, name: i.name, mode: 'add',
+    const parts = [{ id: 0, icon: 'cash', name: 'Argent', mode: 'add', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name, mode: 'add',
       rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name, (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, reserve }))) }))];
     let at = parts.find((x) => x.id === first) || parts[0];
     /** « +10 » et « -5 » marchent aussi, comme avec le bot, quel que soit le bouton choisi. */
@@ -82,7 +84,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     function show(part) {
       at = part;
       parts.forEach((x, k) => tabs.children[k].setAttribute('aria-pressed', String(x === part)));
-      const modes = h('div.choice', { role: 'group', 'aria-label': 'Type de changement' }, [['add', 'Ajouter'], ['sub', 'Retirer'], ['set', 'Fixer']].map(([k, name]) => h('button', { type: 'button', 'aria-pressed': String(part.mode === k), onclick: (e) => {
+      const modes = h('div.choice', { role: 'group', 'aria-label': 'Type de changement' }, [['add', 'Ajouter'], ['sub', 'Retirer'], ['set', 'Remplacer']].map(([k, name]) => h('button', { type: 'button', 'aria-pressed': String(part.mode === k), onclick: (e) => {
         part.mode = k; [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); part.rows.forEach((r) => r.paint());
       } }, name)));
       const apart = part.rows.filter((r) => r.reserve);
@@ -90,7 +92,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
         ...(apart.length ? [h('details', { open: apart.some((r) => r.now || r.raw) }, h('summary', 'Réserve, comptée à part'), h('div.cols', apart.map((r) => input(r, part))))] : []));
       tabs.children[parts.indexOf(part)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-    tabs.append(...parts.map((x) => h('button', { type: 'button', onclick: () => show(x) }, x.name, h('span'))));
+    tabs.append(...parts.map((x) => h('button', { type: 'button', onclick: () => show(x) }, sign(x.icon), x.name, h('span'))));
     d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
       const send = { lines: [] };
       for (const part of parts) for (const r of part.rows) {
@@ -114,7 +116,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     async function refresh() {
       try {
         const { items, places } = await load();
-        itemsBox.replaceChildren(items.length ? h('ul.rows', items.map((i) => h('li', h('span.who', i.name, h('small', i.units.map((u) => (u.price === null ? u.name : `${u.name} ${money(u.price)}`)).join(' · '))),
+        itemsBox.replaceChildren(items.length ? h('ul.rows', items.map((i) => h('li', sign(i.icon), h('span.who', i.name, h('small', i.units.map((u) => (u.price === null ? u.name : `${u.name} ${money(u.price)}`)).join(' · '))),
           button('Modifier', '', () => itemDialog(i, refresh), { 'aria-label': `Modifier ${i.name}` })))) : h('p.muted.nothing', 'Aucun item pour le moment.'));
         placesBox.replaceChildren(places.length ? h('ul.rows', places.map((p) => h('li', h('span.who', p.name, h('small', p.max === null ? 'Sans plafond' : `Plafond ${money(p.max)}`)),
           button('Modifier', '', () => placeDialog(p, refresh), { 'aria-label': `Modifier ${p.name}` })))) : h('p.muted.nothing', 'Aucun appartement pour le moment.'));
@@ -136,10 +138,12 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
       rows.push(r); list.append(el); return n;
     };
     (i?.units ?? [null]).forEach(add);
+    let pic = ICONS[i?.icon] ? i.icon : 'box';
+    const pics = h('div.pics', { role: 'group', 'aria-label': 'Icône' }, Object.entries(ICONS).map(([k, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(k === pic), onclick: (e) => { pic = k; [...pics.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, sign(k))));
     d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-      await api(i ? 'PATCH' : 'POST', i ? `/api/stock/items/${i.id}` : '/api/stock/items', { name: name.value, units: rows.map((r) => r.get()) });
+      await api(i ? 'PATCH' : 'POST', i ? `/api/stock/items/${i.id}` : '/api/stock/items', { name: name.value, icon: pic, units: rows.map((r) => r.get()) });
       d.close(); toast(i ? 'Item mis à jour.' : 'Item ajouté.'); await done();
-    }, err); } }, field('Item', name), h('p.lab', 'Étapes et prix de vente'), list, button('Ajouter une étape', '', () => add().focus()),
+    }, err); } }, field('Item', name), h('p.lab', 'Icône'), pics, h('p.lab', 'Étapes et prix de vente'), list, button('Ajouter une étape', '', () => add().focus()),
     h('p.hint', 'Le prix est facultatif. Il sert à calculer la valeur marchande.'), err,
     h('footer', i && removeButton(`/api/stock/items/${i.id}`, 'Confirmer, stock compris', async () => { d.close(); toast(`${i.name} supprimé.`); await done(); }, err), go)));
     if (!i) name.focus();

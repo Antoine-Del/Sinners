@@ -21,7 +21,7 @@ class Fail extends Error { constructor(code, msg) { super(msg); this.code = code
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 
-export async function createApp({ dir, admin, stockSeed, secure = true, photos: photoOpts = {} }) {
+export async function createApp({ dir, admin, stockSeed, stockIcons, secure = true, photos: photoOpts = {} }) {
   const db = openDb(dir);
   const sess = sessions(db);
   const links = resetLinks(db);
@@ -259,7 +259,8 @@ export async function createApp({ dir, admin, stockSeed, secure = true, photos: 
     return {};
   });
   on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
-  stock({ db, on, need, text, one, all, run, tx }).seed(stockSeed);
+  const st = stock({ db, on, need, text, one, all, run, tx });
+  st.seed(stockSeed); st.seedIcons(stockIcons);
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
 
   // ---------- http ----------
