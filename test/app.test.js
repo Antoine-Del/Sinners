@@ -448,6 +448,24 @@ test('compte Sinners : crée des comptes PM, et rien d’autre sur les comptes',
   for (const [m, p, b] of [['GET', '/api/users'], ['PATCH', `/api/users/${nina.id}`, { password: 'nouveau-mdp' }], ['PATCH', `/api/users/${nina.id}`, { active: false }], ['DELETE', `/api/users/${nina.id}`]]) assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
 });
 
+test('compte Sinners admin : ni compteur, ni comptes, ni réglages, le reste comme un admin', async (t) => {
+  const { admin, login } = await boot(t), lea = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
+  for (const name of ['Sinners', 'Max']) await admin('POST', '/api/users', { name, role: 'admin', password: 'motdepasse' });
+  const [us, max] = [await login('Sinners'), await login('Max')];
+  const part = (await admin('POST', '/api/parts', { name: 'Moteur', price: 10 })).body.id;
+  for (const [m, p, b] of [['GET', '/api/scores'], ['GET', '/api/users'], ['PATCH', `/api/users/${lea}`, { active: false }], ['GET', '/api/parts'], ['POST', '/api/parts', { name: 'Porte', price: 5 }], ['PATCH', `/api/parts/${part}`, { name: 'Moteur', price: 5 }], ['DELETE', `/api/parts/${part}`], ['DELETE', `/api/users/${lea}`]]) {
+    assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
+    assert.notEqual((await max(m, p, b)).status, 403, `${m} ${p}`);
+  }
+  for (const p of ['/api/stock', '/api/debts', '/api/vehicles', '/api/accueil/home.js', '/api/catalog?q=a']) assert.equal((await us('GET', p)).status, 200, p);
+  assert.equal((await us('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).status, 200);
+  assert.deepEqual([(await us('POST', '/api/users', { name: 'Nina', role: 'pm', password: 'motdepasse' })).status, (await us('POST', '/api/users', { name: 'Chef', role: 'admin', password: 'motdepasse' })).status], [200, 403]);
+  // Seul le super admin touche au compte Sinners quand il est admin.
+  const id = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Sinners').id;
+  for (const b of [{ password: 'nouveau-mdp' }, { active: false }, { role: 'pm' }]) assert.equal((await max('PATCH', `/api/users/${id}`, b)).status, 403);
+  assert.equal((await max('DELETE', `/api/users/${id}`)).status, 403);
+});
+
 test('liste fermée : plus rien à trouver pour les PM, le reste continue', async (t) => {
   const { app, admin, login, list } = await boot(t), lea = await login('Lea');
   for (const [name, role] of [['Sinners', 'pm'], ['Chef', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });

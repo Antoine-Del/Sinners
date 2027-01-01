@@ -24,6 +24,8 @@ class Fail extends Error { constructor(code, msg) { super(msg); this.code = code
 // Le compte du groupe : ce qu'il trouve n'est ni à valider ni à payer, et passe en payé après un délai pour se raviser.
 const SETTLE = 15 * 60_000;
 const isHouse = (u) => u.name.toLowerCase() === 'sinners';
+// Compteur, Comptes et Réglages : tous les admins sauf le compte du groupe, qui crée seulement des comptes PM.
+const manages = (u) => u.role === 'admin' && (!isHouse(u) || !!u.super);
 // Seuls le compte du groupe et le super admin passent en « Reçu » (action validate) ce que les autres ont trouvé.
 const receives = (u) => isHouse(u) || !!u.super;
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
@@ -212,7 +214,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     bump();
     return {};
   });
-  on('GET', '/api/scores', 'admin', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
+  on('GET', '/api/scores', 'manage', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
     FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
     ORDER BY deliveries DESC, u.name COLLATE NOCASE`));
   on('POST', '/api/vehicles/:id/:word', 'user', ({ params: [id, name], me }) => {
@@ -274,8 +276,8 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return {};
   });
 
-  on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, super, active FROM users WHERE deleted = 0 ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
-  // Le compte Sinners, même PM, crée des comptes PM. Il ne voit ni ne modifie les comptes existants.
+  on('GET', '/api/users', 'manage', () => all('SELECT id, name, role, super, active FROM users WHERE deleted = 0 ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
+  // Le compte Sinners crée des comptes PM, même s'il est PM lui-même. Il ne voit ni ne modifie les comptes existants.
   on('POST', '/api/users', 'user', async ({ body, me }) => {
     need(me.role === 'admin' || isHouse(me), 'Action réservée aux admins.', 403);
     const name = account(body.name), r = role(body.role);
@@ -285,7 +287,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', name, r, hash, Date.now());
     return {};
   });
-  on('PATCH', '/api/users/:id', 'admin', async ({ params: [id], body, me }) => {
+  on('PATCH', '/api/users/:id', 'manage', async ({ params: [id], body, me }) => {
     const get = () => { const x = one('SELECT * FROM users WHERE id = ? AND deleted = 0', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
     // Vérifié avant et après le calcul du mot de passe : le rôle peut changer entre les deux.
     const allowed = (x) => {
@@ -310,7 +312,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return {};
   });
   // Le compteur garde les livraisons : un compte qui en a, ou qui a un véhicule en cours, devient « Nom (supprimé) ».
-  on('DELETE', '/api/users/:id', 'admin', ({ params: [id], me }) => {
+  on('DELETE', '/api/users/:id', 'manage', ({ params: [id], me }) => {
     tx(() => {
       const u = one('SELECT * FROM users WHERE id = ? AND deleted = 0', +id); need(u, 'Ce compte n’existe plus.', 404);
       need(!u.super, 'Le compte du super admin ne peut pas être supprimé.', 403);
@@ -327,19 +329,19 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   });
   // Prix de rachat des pièces, en dollars du jeu.
   const freePart = (name, id = 0) => need(!one('SELECT 1 FROM parts WHERE name = ? AND id <> ?', name, id), 'Cette pièce est déjà dans la liste.', 409);
-  on('GET', '/api/parts', 'admin', () => all('SELECT id, name, price FROM parts ORDER BY name COLLATE NOCASE'));
-  on('POST', '/api/parts', 'admin', ({ body }) => {
+  on('GET', '/api/parts', 'manage', () => all('SELECT id, name, price FROM parts ORDER BY name COLLATE NOCASE'));
+  on('POST', '/api/parts', 'manage', ({ body }) => {
     const name = text(body.name, 'Le nom', 60), p = price(body.price);
     freePart(name);
     return { id: Number(run('INSERT INTO parts (name, price) VALUES (?,?)', name, p).lastInsertRowid) };
   });
-  on('PATCH', '/api/parts/:id', 'admin', ({ params: [id], body }) => {
+  on('PATCH', '/api/parts/:id', 'manage', ({ params: [id], body }) => {
     const name = text(body.name, 'Le nom', 60), p = price(body.price);
     freePart(name, +id);
     need(run('UPDATE parts SET name = ?, price = ? WHERE id = ?', name, p, +id).changes === 1, 'Cette pièce n’existe plus.', 404);
     return {};
   });
-  on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
+  on('DELETE', '/api/parts/:id', 'manage', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
   const st = stock({ db, on, need, text, one, all, run, tx, log, logChanges });
   debts({ on, need, text, one, all, run, tx, log, logChanges });
   st.seed(stockSeed); st.seedIcons(stockIcons);
@@ -400,7 +402,8 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const token = new RegExp(`(?:^|; )${secure ? '__Host-' : ''}sinners=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
     const me = sess.user(token);
     need(r.level === 'none' || me, 'Connecte-toi pour continuer.', 401);
-    need(r.level !== 'admin' || me.role === 'admin', 'Page réservée aux admins.', 403);
+    need(!['admin', 'manage'].includes(r.level) || me.role === 'admin', 'Page réservée aux admins.', 403);
+    need(r.level !== 'manage' || manages(me), 'Cette page n’est pas ouverte au compte Sinners.', 403);
 
     need(r.level !== 'super' || (me.role === 'admin' && me.super), 'Page réservée au super admin.', 403);
 
