@@ -89,8 +89,7 @@ textarea { min-height: 12rem; resize: vertical; line-height: 1.6; }
 .top .btn { background: none; color: var(--ink-2); }
 .top .btn:hover { color: var(--ink); }
 .top .btn.icon { width: 44px; min-height: 44px; }
-.top .view { min-height: 44px; padding: 0 .5rem; font-size: .9375rem; font-weight: 500; }
-.top .view[aria-pressed=true] { color: var(--accent); font-weight: 600; }
+.top .btn[data-on] { color: var(--accent); }
 .top .btn.icon:last-child { margin-right: -.625rem; }
 .top .brand { margin-right: auto; display: flex; align-items: center; gap: .625rem; }
 @media (max-width: 389px) { .top .skull { width: 58px; height: 39px; } .top .brand { gap: .5rem; } .word { font-size: 1.375rem; } }
@@ -256,8 +255,6 @@ summary::before { content: '+'; width: 1.25rem; } details[open] summary::before 
 .signs { grid-area: keys; display: flex; } .signs button { width: 44px; height: 52px; border: 0; border-radius: var(--r-s); background: none; font-size: 1.375rem; color: var(--ink-2); }
 .signs button:hover { color: var(--ink); } .signs button[aria-pressed=true] { background: var(--on); color: var(--on-ink); }
 @media (max-width: 799px) { .sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .sum { font-size: 2.25rem; } .totals button { grid-template-columns: 7.75rem minmax(0, 1fr); } .totals b, .place h3 { font-size: 1.5rem; } }
-@media (min-width: 800px) and (max-width: 999px) { .nav a { padding: 0 .5rem; } }
-@media (min-width: 800px) and (max-width: 879px) { .top .word { display: none; } }
 /* Ardoise */
 .debts { list-style: none; padding: 0; } .debts li { padding-top: 1.25rem; } .debts li + li { margin-top: 1.75rem; }
 .debts h3 { font: 700 1.625rem/1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; overflow-wrap: anywhere; }
@@ -278,6 +275,11 @@ dialog[open]::backdrop { animation: fade .2s; }
 @keyframes sheet { from { transform: translateY(40px); opacity: .3; } }
 @keyframes fade { from { opacity: 0; } }
 @media (min-width: 640px) { dialog { margin: auto; width: 34rem; border-radius: var(--r); padding: 1.75rem; } dialog.wide { width: min(100% - 3rem, 66rem); } }
+/* Menu de la roue : sous l'icône sur grand écran */
+@media (min-width: 640px) { dialog.gear { width: 21rem; margin: 5rem max(1.25rem, calc((100vw - 1240px) / 2 + 1.25rem)) auto auto; max-height: calc(100dvh - 6rem); } }
+.links { display: grid; } nav.links { margin-bottom: 1.25rem; } .gear .choice { margin-bottom: .75rem; }
+.links > * { display: flex; align-items: center; min-height: 48px; padding: 0 .75rem; margin: 0 -.75rem; border: 0; border-radius: var(--r-s); background: none; color: var(--ink); font-weight: 500; text-align: left; text-decoration: none; transition: background .18s; }
+.links > :hover { background: var(--panel-2); } .links > :focus-visible { outline-offset: -2px; } .links > [aria-current] { color: var(--accent); font-weight: 600; }
 dialog header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
 dialog header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; } dialog header .btn { margin: -.6rem; }
 dialog footer { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
