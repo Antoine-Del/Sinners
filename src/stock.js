@@ -40,7 +40,7 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
     return whole(n, label, max);
   }
 
-  on('GET', '/api/stock', 'user', () => {
+  on('GET', '/api/stock', 'admin', () => {
     const units = all('SELECT id, item_id AS item, name, price FROM stock_units ORDER BY pos, id'), lines = all('SELECT place_id AS place, unit_id AS unit, reserve, qty FROM stock_lines WHERE qty > 0');
     return {
       items: all('SELECT id, name, icon FROM stock_items ORDER BY id').map((i) => ({ ...i, units: units.filter((u) => u.item === i.id).map(({ id, name, price }) => ({ id, name, price })) })),
@@ -69,7 +69,7 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
   });
   on('DELETE', '/api/stock/places/:id', 'super', ({ params: [id] }) => { place(+id); run('DELETE FROM stock_places WHERE id = ?', +id); return {}; });
   // Tout passe ou rien ne passe.
-  on('POST', '/api/stock/places/:id/move', 'user', ({ params: [id], body }) => {
+  on('POST', '/api/stock/places/:id/move', 'admin', ({ params: [id], body }) => {
     const lines = body.lines ?? [];
     need(Array.isArray(lines) && lines.length <= 500, 'Requête illisible.');
     tx(() => {

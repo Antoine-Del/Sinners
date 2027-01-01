@@ -55,7 +55,7 @@ test('trouvé : un seul gagnant, perdu, puis validation, paiement et compteur', 
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 200);
   assert.equal((await admin('POST', `/api/vehicles/${id}/validate`)).status, 409);
   assert.equal((await win('POST', `/api/vehicles/${id}/lost`)).status, 409);
-  const top = async () => (await lea('GET', '/api/scores')).body[0];
+  const top = async () => (await admin('GET', '/api/scores')).body[0];
   assert.equal((await top()).deliveries, 1);
   await admin('POST', `/api/vehicles/${id}/unvalidate`); assert.equal((await top()).deliveries, 0);
   await admin('POST', `/api/vehicles/${id}/validate`);
@@ -75,7 +75,7 @@ test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
   const anon = client(), lea = await login('Lea');
   for (const p of ['/api/vehicles', '/api/me', '/api/scores', `/photos/${'a'.repeat(32)}.png`]) assert.equal((await anon('GET', p)).status, 401);
   const id = (await admin('POST', '/api/vehicles', { items: [{ name: 'Moddée' }] })).body.ids[0];
-  for (const [m, p] of [['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['POST', '/api/vehicles'], ['POST', '/api/match'], ['PATCH', `/api/vehicles/${id}`], ['DELETE', `/api/vehicles/${id}`], ['PUT', `/api/vehicles/${id}/photo/front`], ['GET', '/api/catalog?q=a']]) assert.equal((await lea(m, p)).status, 403, `${m} ${p}`);
+  for (const [m, p] of [['GET', '/api/scores'], ['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['POST', '/api/vehicles'], ['POST', '/api/match'], ['PATCH', `/api/vehicles/${id}`], ['DELETE', `/api/vehicles/${id}`], ['PUT', `/api/vehicles/${id}/photo/front`], ['GET', '/api/catalog?q=a']]) assert.equal((await lea(m, p)).status, 403, `${m} ${p}`);
   assert.equal((await admin('DELETE', `/api/vehicles/${id}`, {}, { 'sec-fetch-site': 'same-site' })).status, 403);
   assert.equal((await fetch(`${base}/../src/app.js`)).status, 404);
   assert.match((await (await fetch(`${base}/version.json`)).json()).version, /^[a-f0-9]{12}$/);
@@ -179,7 +179,7 @@ test('prix des pièces : réglés par les admins seulement', async (t) => {
   assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 1 })).status, 404);
 });
 
-test('stock : ouvert à tous les comptes, réglages au super admin, mouvements complets ou rien', async (t) => {
+test('stock : admins seulement, réglages au super admin, mouvements complets ou rien', async (t) => {
   const { admin, login, client } = await boot(t);
   await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' });
   const ana = await login('Ana'), lea = await login('Lea'), get = async () => (await admin('GET', '/api/stock')).body;
@@ -187,10 +187,10 @@ test('stock : ouvert à tous les comptes, réglages au super admin, mouvements c
   const place = (await admin('POST', '/api/stock/places', { name: 'Garage', max: 1000 })).body.id;
   const routes = [['POST', '/api/stock/items'], ['PATCH', `/api/stock/items/${item}`], ['DELETE', `/api/stock/items/${item}`], ['POST', '/api/stock/places'], ['PATCH', `/api/stock/places/${place}`], ['DELETE', `/api/stock/places/${place}`]];
   for (const [m, p] of routes) { assert.equal((await ana(m, p)).status, 403, `admin ${m} ${p}`); assert.equal((await lea(m, p)).status, 403); assert.equal((await client()(m, p)).status, 401); }
-  for (const [m, p] of [['GET', '/api/stock'], ['POST', `/api/stock/places/${place}/move`]]) { assert.equal((await client()(m, p)).status, 401); assert.equal((await ana(m, p)).status, 200); assert.equal((await lea(m, p)).status, 200); }
+  for (const [m, p] of [['GET', '/api/stock'], ['POST', `/api/stock/places/${place}/move`]]) { assert.equal((await client()(m, p)).status, 401); assert.equal((await ana(m, p)).status, 200); assert.equal((await lea(m, p)).status, 403); }
   const [a, b] = (await get()).items[0].units, move = (body) => admin('POST', `/api/stock/places/${place}/move`, body);
   assert.equal((await move({ cash: { op: 'set', n: 500 }, lines: [{ unit: a.id, op: 'add', n: 10 }, { unit: b.id, op: 'set', n: 50 }, { unit: b.id, reserve: true, op: 'add', n: 7 }] })).status, 200);
-  assert.equal((await lea('POST', `/api/stock/places/${place}/move`, { lines: [{ unit: a.id, op: 'add', n: -1 }] })).status, 200);
+  assert.equal((await ana('POST', `/api/stock/places/${place}/move`, { lines: [{ unit: a.id, op: 'add', n: -1 }] })).status, 200);
   assert.equal((await get()).places[0].stock[a.id], 9);
   await move({ lines: [{ unit: a.id, op: 'set', n: 10 }] });
   // La deuxième ligne est refusée : la première et l'argent ne bougent pas non plus.
