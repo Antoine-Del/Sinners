@@ -217,12 +217,13 @@ function countToFind() {
 
 function listView(main) {
   cards = new Map();
+  main.classList.add('list');
   $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
   $grid = h('div.grid');
   main.append(heading('Véhicules', isAdmin() && plusButton('Ajouter', addDialog)));
   $find = h('div.find', { hidden: true }, icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }));
   main.append(h('div.tools', $tabs, $find), $grid);
-  if (vehicles) draw(); else $grid.append(...[1, 2, 3].map(() => h('div.skeleton')));
+  if (vehicles) draw(); else $grid.append(...[1, 2, 3, 4, 5].map(() => h('div.skeleton')));
   refresh();
 }
 async function refresh() {
@@ -306,6 +307,7 @@ function menu(v, more) {
   d.append(h('div.menu', more.map(([label, name]) => button(label, '', go(name))),
     isAdmin() && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
 }
+const also = (v) => `Accepté aussi : ${v.also.join(', ')}`;
 function card(v) {
   const { main, more } = choices(v);
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
@@ -320,15 +322,15 @@ function card(v) {
   // Le nom technique n'est montré que s'il apprend quelque chose.
   const code = v.model && fold(v.model) !== fold(v.name).replace(/[^a-z0-9]/g, '') ? v.model : '';
   return h('article.v', { 'data-s': v.status }, box,
-    h('div.head', h('h3', v.name), sides,
+    h('div.head', h('h3', { title: v.name }, v.name), sides,
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
     h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
-    v.status === 'todo' && v.also.length > 0 && h('p.info.also', `Accepté aussi : ${v.also.join(', ')}`),
+    v.status === 'todo' && v.also.length > 0 && h('p.info.also', { title: also(v) }, also(v)),
     v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), stateText(v)),
     main && button(main[0], main[2], act(v, main[1])));
 }
 function lightbox(v, shots) {
-  dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
+  dialog(v.name, '.wide').append(v.status === 'todo' && v.also.length ? h('p.muted.accepts', also(v)) : '', h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
 }
 
 // ---------- ajout ----------
