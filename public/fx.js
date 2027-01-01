@@ -95,7 +95,7 @@ async function stamp(card, word) {
   await play(b, [{ transform: 'rotate(-5deg) scale(1.5)', opacity: 0 }, { transform: 'rotate(-5deg)', opacity: 1 }], { duration: 170, easing: IN });
   await new Promise((ok) => setTimeout(ok, 450));
 }
-const STAMPS = { found: 'Trouvé', validate: 'Validé', pay: 'Payé' };
+const STAMPS = { found: 'Trouvé', validate: 'Reçu', pay: 'Payé' };
 /** L'animation propre à chaque action. */
 export async function after(name, card) {
   if (calm() || !card?.isConnected) return;
