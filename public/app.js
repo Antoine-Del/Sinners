@@ -17,6 +17,8 @@ const receives = () => me.receives && !asPm;
 const shut = () => closed && listOnly();
 // Un PM n'a que la liste à trouver, et « Vue Petite Main » aussi. Le compte Sinners garde le suivi.
 const listOnly = () => !isAdmin() && !receives();
+// Le compte Sinners n'a ni Compteur, ni Comptes, ni Réglages : il crée seulement des comptes PM.
+const isGroup = () => me.house === me.id && !me.super;
 const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main. Pour revenir, touche la roue.' : 'Retour à la vue admin.'); }
 
@@ -167,7 +169,7 @@ const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', on
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const { historyView } = historyPage({ h, api, busy, button, heading, money });
-const allowed = (page) => (page === 'historique' ? isBoss() : !ADMIN_PAGES.includes(page) || isAdmin());
+const allowed = (page) => (page === 'historique' ? isBoss() : !ADMIN_PAGES.includes(page) || (isAdmin() && !(isGroup() && GEAR_PAGES.includes(page))));
 /** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo. */
 async function homeView(main) {
   let page;
@@ -200,11 +202,10 @@ function gearMenu(page) {
   const d = dialog(me.name, '.gear');
   const look = h('div.choice', { role: 'group', 'aria-label': 'Apparence' }, [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(theme.get() === k), onclick: (e) => { theme.set(k); [...look.children].forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label)));
   d.append(...[
-    me.role === 'admin' && h('nav.links', { 'aria-label': 'Administration' },
+    (me.role === 'admin' || isGroup()) && h('nav.links', { 'aria-label': 'Administration' },
+      isGroup() && !asPm && h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM'),
       GEAR_PAGES.filter(allowed).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
-      h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
-    // Le compte Sinners, s'il est PM, crée des comptes PM sans voir la page Comptes.
-    me.role !== 'admin' && me.house === me.id && h('nav.links', { 'aria-label': 'Comptes' }, h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM')),
+      me.role === 'admin' && h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
     h('p.muted.lab', 'Apparence'), look,
     h('div.links', h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
       h('button', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); }) }, 'Se déconnecter')),
@@ -567,7 +568,7 @@ function usersView(main) {
   load();
 }
 function newUserDialog(done) {
-  const d = dialog(me.role === 'admin' ? 'Nouveau compte' : 'Nouveau compte PM');
+  const d = dialog(isGroup() ? 'Nouveau compte PM' : 'Nouveau compte');
   const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
   const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
   const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
