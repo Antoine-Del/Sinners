@@ -145,6 +145,7 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .head .btn.icon { width: 44px; min-height: 44px; margin-right: -.75rem; background: none; color: var(--ink-2); }
 .head .btn.icon:hover { color: var(--ink); }
 .info { font-size: .9375rem; color: var(--ink-2); margin-top: -.25rem; overflow-wrap: anywhere; }
+.also { margin-top: .25rem; }
 .tick { stroke: var(--bg); }
 .state { display: flex; align-items: center; gap: .5rem; font-weight: 500; margin-top: .75rem; overflow-wrap: anywhere; }
 .state svg { width: 18px; height: 18px; flex: none; color: var(--accent); }

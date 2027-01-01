@@ -233,7 +233,7 @@ function draw() {
   // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
   $find.hidden = vehicles.length < 8 && !query;
   const q = fold(query.trim());
-  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''} ${v.status === 'todo' ? v.also.join(' ') : ''}`).includes(q)));
   const els = shown.map((v) => {
     const sig = JSON.stringify(v), old = cards.get(v.id);
     if (old?.sig === sig) return old.el;
@@ -300,6 +300,7 @@ function card(v) {
     h('div.head', h('h3', v.name), sides,
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
     h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
+    v.status === 'todo' && v.also.length > 0 && h('p.info.also', `Accepté aussi : ${v.also.join(', ')}`),
     v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), stateText(v)),
     main && button(main[0], main[2], act(v, main[1])));
 }

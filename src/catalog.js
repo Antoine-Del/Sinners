@@ -15,6 +15,19 @@ const byModel = new Map(catalog.map((v) => [v.m, v]));
 export const model = (m) => byModel.get(m);
 export const pub = (v) => ({ model: v.m, name: v.n, brand: v.b, cls: v.cls });
 
+/** Autres versions du même modèle (« Buffalo » et « Buffalo STX »), acceptées en jeu à sa place. Les véhicules de police n'en font pas partie. */
+const words = (v) => v.n.toLowerCase().split(/\s+/);
+const extendsName = (long, short) => long.b === short.b && words(short).every((w, i) => w === words(long)[i]);
+const root = (v) => catalog.reduce((r, o) => (words(o).length < words(r).length && extendsName(v, o) ? o : r), v);
+const families = new Map();
+for (const v of catalog) {
+  if (v.c === 'EMERGENCY') continue;
+  const k = `${v.b}|${root(v).kn}`;
+  families.set(k, (families.get(k) || new Set()).add(v.n));
+}
+const variants = (v) => [...(v.c !== 'EMERGENCY' && families.get(`${v.b}|${root(v).kn}`) || [])].filter((n) => n !== v.n).sort((a, b) => a.localeCompare(b));
+for (const v of catalog) v.also = variants(v);
+
 function distance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
