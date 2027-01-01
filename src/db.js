@@ -107,6 +107,7 @@ export function openDb(dir) {
   if (!db.prepare('PRAGMA table_info(vehicles)').all().some((c) => c.name === 'paid_at')) db.exec('ALTER TABLE vehicles ADD COLUMN paid_at INTEGER');
   // Trouvaille du compte Sinners : heure à laquelle elle passe en payé toute seule.
   if (!db.prepare('PRAGMA table_info(vehicles)').all().some((c) => c.name === 'settle_at')) db.exec('ALTER TABLE vehicles ADD COLUMN settle_at INTEGER');
+  for (const t of ['vehicles', 'deliveries']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'moved_from')) db.exec(`ALTER TABLE ${t} ADD COLUMN moved_from INTEGER`);
   // Compte supprimé qui garde un historique : la ligne reste, invisible dans la liste des comptes.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted')) db.exec('ALTER TABLE users ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   // Plus de réservation : ce qui était réservé redevient à trouver.

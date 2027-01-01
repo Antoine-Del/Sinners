@@ -146,6 +146,38 @@ test('super admin : ses trouvailles vont au compte Sinners, mais pas celles des 
   assert.deepEqual(await now(), ['todo', null]); assert.equal((await scores()).Sinners, 0);
   await max('POST', `/api/vehicles/${id}/found`);
   assert.deepEqual(await now(), ['delivered', 'Max']);
+  // « Reçu » : Sinners et le super admin seulement, et Sinners ne voit les autres que jusque-là.
+  assert.equal((await max('GET', '/api/me')).body.receives, false);
+  assert.equal((await max('POST', `/api/vehicles/${id}/validate`)).status, 403);
+  const lea = await login('Lea');
+  assert.deepEqual([(await list(us)).length, (await list(lea)).length], [1, 0]);
+  assert.equal((await lea('POST', `/api/vehicles/${id}/validate`)).status, 403);
+  assert.equal((await us('POST', `/api/vehicles/${id}/refuse`)).status, 403);
+  assert.equal((await us('POST', `/api/vehicles/${id}/validate`)).status, 200);
+  assert.deepEqual(await now(), ['validated', 'Max']); assert.equal((await list(us)).length, 0);
+  assert.equal((await max('POST', `/api/vehicles/${id}/unvalidate`)).status, 403);
+  assert.equal((await max('POST', `/api/vehicles/${id}/pay`)).status, 200);
+});
+
+test('anciennes trouvailles du super admin : reprises par Sinners au démarrage, une seule fois', async (t) => {
+  const { app, dir, admin, login, list } = await boot(t);
+  const ids = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }, { model: 't20' }, { model: 'zentorno' }] })).body.ids;
+  const lea = await login('Lea');
+  // Sans compte Sinners, le super admin trouve à son nom.
+  for (const id of ids.slice(0, 3)) await admin('POST', `/api/vehicles/${id}/found`);
+  await lea('POST', `/api/vehicles/${ids[3]}/found`);
+  for (const id of ids.slice(1)) await admin('POST', `/api/vehicles/${id}/validate`);
+  await admin('POST', `/api/vehicles/${ids[2]}/pay`);
+  await admin('POST', '/api/users', { name: 'Sinners', role: 'pm', password: 'motdepasse' });
+  const restart = async () => (await createApp({ dir, secure: false, photos: { source: async () => null, live: async () => ({ front: null, rear: null }) } })).close();
+  const state = async () => { const l = await list(); return ids.map((id) => { const v = l.find((x) => x.id === id); return [v.status, v.user, !!v.settleAt]; }); };
+  const after = [['delivered', 'Sinners', true], ['validated', 'Sinners', false], ['paid', 'Sinners', false], ['validated', 'Lea', false]];
+  await restart(); assert.deepEqual(await state(), after);
+  const scores = (await admin('GET', '/api/scores')).body.map((u) => [u.name, u.deliveries]);
+  assert.deepEqual(scores, [['Sinners', 2], ['Lea', 1], ['Tom', 0]]);
+  const moved = () => ['vehicles', 'deliveries'].map((x) => app.db.prepare(`SELECT COUNT(*) AS n FROM ${x} WHERE moved_from = 1`).get().n);
+  assert.deepEqual(moved(), [3, 2]);
+  await restart(); assert.deepEqual(await state(), after); assert.deepEqual(moved(), [3, 2]);
 });
 
 test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
