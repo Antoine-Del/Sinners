@@ -20,6 +20,7 @@ Puis ouvrir http://localhost:3000. Node 22.13 ou plus récent. Tests : `npm test
 | `PORT` | 3000 par défaut. |
 | `STOCK_SEED` | Facultatif. Stock de départ en JSON encodé en base64, lu une seule fois. Forme : `{"items":[{"name","units":[…]}],"places":[{"name","cash","max","stock":{item:[…]},"reserve":{…}}]}`. |
 | `STOCK_ICONS` | Facultatif. Icônes de départ des items du stock, `{"nom":"icône"}` en JSON encodé en base64. Ne remplace jamais un choix fait dans Réglages. |
+| `MAIN_HOST` | Facultatif. Adresse principale du site, sans `https://`. La page ouverte depuis une autre adresse y est renvoyée. |
 | `INSECURE_COOKIE` | `1` seulement en local, sans HTTPS. |
 
 Le conteneur expose `/healthz` et tourne avec l'utilisateur `node`.

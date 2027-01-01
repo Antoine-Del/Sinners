@@ -25,7 +25,7 @@ const isHouse = (u) => u.name.toLowerCase() === 'sinners';
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 
-export async function createApp({ dir, admin, stockSeed, stockIcons, secure = true, photos: photoOpts = {} }) {
+export async function createApp({ dir, admin, stockSeed, stockIcons, secure = true, mainHost, photos: photoOpts = {} }) {
   const db = openDb(dir);
   const sess = sessions(db);
   const links = resetLinks(db);
@@ -319,6 +319,10 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
 
     if (!path.startsWith('/api/') && !path.startsWith('/photos/')) {
       need(req.method === 'GET' || req.method === 'HEAD', 'Méthode refusée.', 405);
+      // Ancienne adresse : seule l'ouverture de la page est renvoyée, pour ne pas couper les onglets déjà ouverts.
+      if (mainHost && path === '/' && req.headers.host !== mainHost && ['document', undefined].includes(req.headers['sec-fetch-dest'])) {
+        res.writeHead(302, { Location: `https://${mainHost}/${url.search}`, 'Cache-Control': 'no-store' }); return res.end();
+      }
       const f = files.get(path === '/' ? '/index.html' : path);
       need(f, 'Page introuvable.', 404);
       res.setHeader('ETag', f.etag);
