@@ -135,7 +135,8 @@ async function checkBuild() {
 }
 
 // ---------- structure ----------
-const ADMIN_PAGES = ['ardoise', 'comptes', 'reglages'];
+// Un PM n'a que la liste des véhicules. Le serveur refuse aussi les données de ces pages.
+const ADMIN_PAGES = ['stock', 'ardoise', 'compteur', 'comptes', 'reglages'];
 const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 /** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
 function whole(text) {
@@ -168,7 +169,7 @@ function render() {
   const links = Object.entries(pages).filter(([k]) => allowed(k));
   const main = h('main');
   $app.replaceChildren(h('header.top', h('span.brand', mark()),
-    h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
+    links.length > 1 && h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
     me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
