@@ -3,7 +3,7 @@ import { stockPages } from './stock.js';
 import { debtPages } from './debts.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
-let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
+let me = null, vehicles = null, closed = false, version = 0, tab = 'todo', query = '', timer = 0;
 // « Vue Petite Main » : un admin voit le site comme un PM, jusqu'à ce qu'il revienne.
 let cards = new Map();
 let asPm = sessionStorage.getItem('vue-pm') === '1';
@@ -12,6 +12,8 @@ const isAdmin = () => me.role === 'admin' && !asPm;
 const mine = (v) => v.userId === me.id || (!!me.house && v.userId === me.house);
 // Passer en « Reçu » les trouvailles des autres : compte Sinners et super admin, hors « Vue Petite Main ».
 const receives = () => me.receives && !asPm;
+// Liste fermée : un PM n'a plus rien à trouver (le serveur ne lui envoie plus ces véhicules), « Vue Petite Main » fait pareil.
+const shut = () => closed && !isAdmin() && !receives();
 const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main. Pour revenir, touche la roue.' : 'Retour à la vue admin.'); }
 
@@ -216,7 +218,7 @@ function passwordDialog() {
 // Un admin suit les véhicules jusqu'au paiement, ce qui est payé ne l'intéresse plus. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
 const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer']] : [['todo', 'À trouver'], me.house ? ['found', 'Trouvé'] : ['topay', 'À payer'], ['paid', 'Payé']]);
 const stage = (v) => ({ todo: 'todo', delivered: isAdmin() || me.house ? 'found' : 'topay', validated: !isAdmin() && me.house ? 'found' : 'topay', paid: 'paid' })[v.status];
-const inTab = (v, t) => stage(v) === t && (t === 'todo' || isAdmin() || mine(v) || (receives() && v.status === 'delivered'));
+const inTab = (v, t) => stage(v) === t && ((t === 'todo' && !shut()) || isAdmin() || mine(v) || (receives() && v.status === 'delivered'));
 function stateText(v) {
   const own = v.userId === me.id, who = v.user || 'un ancien compte';
   if (v.settleAt) return `${isAdmin() ? `Trouvé par ${who}, payé` : 'Payé'} automatiquement à ${new Date(v.settleAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -224,7 +226,7 @@ function stateText(v) {
   if (!isAdmin()) return v.status === 'paid' ? 'Payé' : 'Reçu, paiement à venir';
   return `À payer à ${own ? 'toi' : who}`;
 }
-let $tabs, $grid, $find, $toFind;
+let $tabs, $grid, $find, $toFind, $gate;
 function countToFind() {
   const n = vehicles?.filter((v) => stage(v) === 'todo').length;
   $toFind.textContent = n ? `${plural(n, 'véhicule')} à trouver` : 'Voir les véhicules';
@@ -236,10 +238,28 @@ function listView(main) {
   $tabs = h('div.tabs', { role: 'group', 'aria-label': 'Filtrer par statut' });
   $grid = h('div.grid');
   main.append(heading('Véhicules', isAdmin() && plusButton('Ajouter', addDialog)));
+  $gate = gate(); main.append($gate);
   $find = h('div.find', { hidden: true }, icon('search'), h('input', { type: 'search', value: query, placeholder: 'Chercher', 'aria-label': 'Chercher dans la liste', oninput: (e) => { query = e.target.value; draw(); } }));
   main.append(h('div.tools', $tabs, $find), $grid);
   if (vehicles) draw(); else $grid.append(...[1, 2, 3, 4, 5].map(() => h('div.skeleton')));
   refresh();
+}
+/** Ouvrir ou fermer la liste : compte Sinners et super admin. Les autres admins voient seulement qu'elle est fermée. */
+function gate() {
+  const text = h('p'), btn = receives() && button('', '', () => busy(btn, async () => {
+    const close = !closed;
+    await api('POST', '/api/list', { closed: close });
+    toast(close ? 'Liste fermée pour les PM.' : 'Liste ouverte aux PM.');
+    await refresh();
+  }));
+  const el = h('div.gate', { hidden: true }, text, btn);
+  el.paint = () => {
+    el.hidden = !btn && !(isAdmin() && closed);
+    el.classList.toggle('closed', closed);
+    text.textContent = closed ? 'Liste fermée' : 'Liste ouverte';
+    if (btn) btn.textContent = closed ? 'Rouvrir la liste' : 'Fermer la liste';
+  };
+  return el;
 }
 async function refresh() {
   clearTimeout(timer);
@@ -247,7 +267,7 @@ async function refresh() {
   try {
     const r = await api('GET', `/api/vehicles?v=${vehicles ? version : ''}`);
     sawBuild(r.build);
-    if (!r.same) { version = r.version; vehicles = r.vehicles; if ($grid?.isConnected) draw(); if ($toFind?.isConnected) countToFind(); }
+    if (!r.same) { version = r.version; closed = r.closed; vehicles = r.vehicles; if ($grid?.isConnected) draw(); if ($toFind?.isConnected) countToFind(); }
     refresh.failed = false;
   } catch (e) {
     if (!refresh.failed && me) toast(e.message, true);
@@ -259,6 +279,7 @@ async function refresh() {
 let drawnTab = null;
 function draw() {
   if (!vehicles || !$grid) return;
+  $gate.paint();
   const TABS = tabsFor();
   if (!TABS.some(([k]) => k === tab)) tab = 'todo';
   if ($tabs.childElementCount !== TABS.length) $tabs.replaceChildren(...TABS.map(([k, label]) => h('button', { type: 'button', onclick: () => { tab = k; draw(); } }, label, h('span'))));
@@ -284,7 +305,7 @@ function draw() {
   if (!typing) fresh.forEach(fx.arrive);
 }
 function empty(q) {
-  const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
+  const [t, p] = tab === 'todo' && shut() ? ['La liste est fermée', 'Personne n’est là pour le moment. Reviens plus tard.'] : q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
       : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: isAdmin() ? ['Rien de trouvé', 'Les véhicules trouvés arrivent ici.'] : ['Rien en attente', 'Ce que tu trouves reste ici 15 minutes, puis passe en payé.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules reçus arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
   return h('div.empty', skull(), h('h2', t), h('p', p));
