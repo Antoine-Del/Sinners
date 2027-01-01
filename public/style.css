@@ -280,7 +280,6 @@ summary::before { content: '+'; width: 1.25rem; } details[open] summary::before 
 /* Réglages */
 .section { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .section p { font-size: .9375rem; margin-top: .3rem; }
-.rows .price { font-weight: 600; font-size: 1.25rem; letter-spacing: -.02em; white-space: nowrap; }
 .cols { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 
 /* Fenêtres : feuille basse au téléphone, centrée au-delà */

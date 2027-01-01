@@ -58,6 +58,7 @@ export function openDb(dir) {
       key TEXT PRIMARY KEY,
       value INTEGER NOT NULL
     );
+    -- Plus utilisée : les pièces sont des items du stock.
     CREATE TABLE IF NOT EXISTS parts (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL COLLATE NOCASE UNIQUE,
