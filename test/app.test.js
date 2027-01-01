@@ -361,9 +361,35 @@ test('stock de départ : lu une seule fois, ignoré s’il est illisible', async
   assert.deepEqual((await bad.admin('GET', '/api/stock')).body, { items: [], places: [] });
 });
 
+test('doublons : refusés à l’ajout, redemandés une fois reçus, jamais bloquants pour remettre à trouver', async (t) => {
+  const { admin, login, list } = await boot(t), lea = await login('Lea');
+  const add = (...items) => admin('POST', '/api/vehicles', { items });
+  const id = (await add({ model: 'adder' })).body.ids[0];
+  for (const again of [{ model: 'adder' }, { name: ' ADDER ' }]) {
+    const r = await add(again);
+    assert.deepEqual([r.status, r.body.error], [409, 'Adder est déjà dans la liste.']);
+  }
+  // Liste collée : le reste passe, doublons du texte compris.
+  const mixed = await add({ model: 'adder' }, { model: 'sultan' }, { model: 'sultan' }, { name: 'Bmw M4 moddée' }, { name: 'bmw m4 moddee' });
+  assert.equal(mixed.status, 200);
+  assert.deepEqual([mixed.body.ids.length, mixed.body.skipped], [2, ['Adder', 'Sultan', 'Bmw M4 moddée']]);
+  assert.equal((await add({ model: 'adder' }, { model: 'sultan' })).body.error, 'Tous ces véhicules sont déjà dans la liste.');
+  // Deux modèles différents du même nom ne sont pas des doublons.
+  assert.equal((await add({ model: 'baller' }, { model: 'baller2' })).body.ids.length, 2);
+  await lea('POST', `/api/vehicles/${id}/found`);
+  assert.equal((await add({ model: 'adder' })).body.error, 'Adder est déjà dans la liste, dans « Trouvé ».');
+  await admin('POST', `/api/vehicles/${id}/validate`);
+  assert.equal((await add({ model: 'adder' })).status, 200);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/reopen`)).status, 200);
+  assert.equal((await list()).filter((v) => v.model === 'adder' && v.status === 'todo').length, 2);
+});
+
 test('photos : une seule fois par adresse, repli, remplacement manuel', async (t) => {
   const { app, admin, list, fetched, dir } = await boot(t);
-  await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'adder' }, { name: 'Bmw M4 moddée' }] });
+  // Le premier Adder est déjà payé : le même modèle peut être redemandé.
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] });
+  app.db.exec("UPDATE vehicles SET status = 'validated', paid_at = 1");
+  await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { name: 'Bmw M4 moddée' }] });
   await admin('GET', '/api/catalog/adder');
   await app.photos.idle();
   assert.equal(fetched.length, 2); assert.equal(new Set(fetched).size, 2);

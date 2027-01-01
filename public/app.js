@@ -61,7 +61,7 @@ function toast(msg, bad, undo) {
   // Au-dessus d'une fenêtre ouverte, le message doit être dans la même couche.
   (document.querySelector('dialog[open]') || document.body).append($toast);
   $toast.replaceChildren(msg, ...(undo ? [button('Annuler', '', undo)] : [])); $toast.className = bad ? 'on bad' : 'on';
-  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.className = ''; }, undo ? 8000 : bad ? 5000 : 2600);
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.className = ''; }, undo ? 8000 : bad || msg.length > 50 ? 5000 : 2600);
 }
 /** Désactive le bouton pendant l'appel et affiche l'erreur si besoin. */
 async function busy(btn, fn, errorEl) {
@@ -442,7 +442,10 @@ function thumb(model) {
   return box;
 }
 const subtitle = (o) => [o.brand, o.cls, o.model].filter(Boolean).join(' · ');
-const listed = (model, name) => vehicles?.some((v) => !['validated', 'paid'].includes(v.status) && (model ? v.model === model : !v.model && fold(v.name) === fold(name)));
+// Même règle que le serveur, qui a le dernier mot.
+const nameKey = (s) => fold(s).replace(/[^a-z0-9]/g, '') || s.toLowerCase();
+const same = (a, b) => (a.model && b.model ? a.model === b.model : nameKey(a.name) === nameKey(b.name));
+const listed = (o) => vehicles?.find((v) => !['validated', 'paid'].includes(v.status) && same(v, o));
 
 function addDialog() {
   const d = dialog('Ajouter un véhicule');
@@ -454,10 +457,11 @@ function addDialog() {
   const open = (yes) => { list.hidden = !yes; input.setAttribute('aria-expanded', yes); if (!yes) input.removeAttribute('aria-activedescendant'); };
   const mark = () => [...list.children].forEach((li, i) => { li.setAttribute('aria-selected', i === at); if (i === at) { input.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
   const pick = (o) => {
-    chosen = o; input.value = o.name; go.disabled = false; open(false);
-    const dup = listed(o.model, o.name);
+    const dup = listed(o);
+    chosen = dup ? null : o; input.value = o.name; go.disabled = !!dup; open(false);
+    hint.classList.toggle('error', !!dup);
     hint.hidden = !dup && !!o.model;
-    hint.textContent = dup ? 'Ce véhicule est déjà dans la liste. L’ajouter créera une deuxième ligne.' : 'Nom gardé tel quel. Si aucune photo n’est trouvée, tu pourras en ajouter une.';
+    hint.textContent = dup ? `${dup.name} est déjà dans la liste${dup.status === 'delivered' ? ', dans « Trouvé »' : ''}.` : 'Nom gardé tel quel. Si aucune photo n’est trouvée, tu pourras en ajouter une.';
   };
   const show = (text) => {
     list.replaceChildren(...options.map((o, i) => h('li', { id: `s${i}`, role: 'option', onpointerdown: (e) => e.preventDefault(), onclick: () => pick(o) }, thumb(o.model),
@@ -502,19 +506,29 @@ function pasteDialog() {
       const options = [...f.options, keep];
       const select = h('select', { 'aria-label': `Véhicule pour ${f.raw}` }, options.map((o, i) => h('option', { value: i }, o.model ? `${o.name} (${o.model})` : `Garder « ${f.raw} »`)));
       const note = h('span.warn');
-      const row = { on: true, get: () => options[+select.value] };
-      const check = () => { const o = options[+select.value]; note.textContent = (!o.model ? ' · véhicule moddé ?' : f.sure ? '' : ' · à vérifier') + (listed(o.model, o.name) ? ' · déjà dans la liste' : ''); };
-      select.addEventListener('change', () => { f.sure = true; check(); }); check();
+      const row = { on: true, dup: '', get: () => options[+select.value] };
+      row.check = () => { const o = options[+select.value]; note.textContent = (!o.model ? ' · véhicule moddé ?' : f.sure ? '' : ' · à vérifier') + (row.dup ? ` · ${row.dup}, ignoré` : ''); };
+      select.addEventListener('change', () => { f.sure = true; count(); });
       row.el = h('li', h('span.raw', `« ${f.raw} »`, note), select, h('button.btn.quiet.icon', { type: 'button', 'aria-label': `Retirer ${f.raw}`, onclick: () => { row.on = false; row.el.remove(); count(); } }, icon('close')));
       return row;
     });
     const err2 = h('p.error', { role: 'alert' });
     const save = button('', 'main', () => busy(save, async () => {
       const items = rows.filter((r) => r.on).map((r) => r.get());
-      await api('POST', '/api/vehicles', { items });
-      d.close(); toast(items.length > 1 ? `${items.length} véhicules ajoutés.` : 'Véhicule ajouté.'); tab = 'todo'; await refresh();
+      const { ids, skipped } = await api('POST', '/api/vehicles', { items });
+      d.close(); toast((ids.length > 1 ? `${ids.length} véhicules ajoutés.` : 'Véhicule ajouté.') + (skipped.length ? ` ${skipped.length > 1 ? 'Doublons ignorés' : 'Doublon ignoré'} : ${skipped.join(', ')}.` : '')); tab = 'todo'; await refresh();
     }, err2));
-    const count = () => { const n = rows.filter((r) => r.on).length; save.textContent = `Ajouter ${plural(n, 'véhicule')}`; if (!n) back(); };
+    const count = () => {
+      const on = rows.filter((r) => r.on), kept = [];
+      for (const r of on) {
+        const o = r.get();
+        r.dup = listed(o) ? 'déjà dans la liste' : kept.some((k) => same(k, o)) ? 'en double' : '';
+        if (!r.dup) kept.push(o);
+        r.check();
+      }
+      save.disabled = !kept.length; save.textContent = kept.length ? `Ajouter ${plural(kept.length, 'véhicule')}` : 'Rien à ajouter';
+      if (!on.length) back();
+    };
     const second = h('div', h('ul.paste', rows.map((r) => r.el)), err2, h('footer', button('Modifier le texte', '', () => back()), save));
     const back = () => { second.remove(); first.hidden = false; };
     first.hidden = true; d.append(second); count();
