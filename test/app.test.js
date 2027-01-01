@@ -116,6 +116,25 @@ test('compte Sinners : trouvé passe directement en payé, et peut revenir en ar
   assert.equal(await status(b), 'paid');
 });
 
+test('super admin : ses trouvailles vont au compte Sinners, en payé, mais pas celles des autres admins', async (t) => {
+  const { admin, login, list } = await boot(t);
+  for (const [name, role] of [['Sinners', 'pm'], ['Max', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });
+  const [us, max] = [await login('Sinners'), await login('Max')];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).body.ids[0];
+  const scores = async () => Object.fromEntries((await admin('GET', '/api/scores')).body.map((u) => [u.name, u.deliveries]));
+  const now = async () => { const v = (await list())[0]; return [v.status, v.user]; };
+  assert.equal((await admin('GET', '/api/me')).body.house, (await us('GET', '/api/me')).body.id);
+  assert.equal((await max('GET', '/api/me')).body.house, null);
+  await admin('POST', `/api/vehicles/${id}/found`);
+  assert.deepEqual(await now(), ['paid', 'Sinners']);
+  assert.equal((await scores()).Sinners, 1); assert.equal((await scores()).Boss, undefined);
+  assert.equal((await max('POST', `/api/vehicles/${id}/lost`)).status, 409);
+  assert.equal((await admin('POST', `/api/vehicles/${id}/lost`)).status, 200);
+  assert.deepEqual(await now(), ['todo', null]); assert.equal((await scores()).Sinners, 0);
+  await max('POST', `/api/vehicles/${id}/found`);
+  assert.deepEqual(await now(), ['delivered', 'Max']);
+});
+
 test('droits : sans compte rien, un PM ne peut rien administrer', async (t) => {
   const { client, login, admin, base } = await boot(t);
   const anon = client(), lea = await login('Lea');
