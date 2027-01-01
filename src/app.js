@@ -111,8 +111,12 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     }) },
     pay: { admin: true, do: (id) => move(id, { sql: "status = 'validated' AND paid_at IS NULL" }, 'paid_at = ?', [Date.now()], 'Ce véhicule n’est plus à payer.') },
     unpay: { admin: true, do: (id) => move(id, { sql: 'paid_at IS NOT NULL' }, 'paid_at = NULL', [], 'Ce véhicule n’est plus marqué payé.') },
-    // La livraison validée reste comptée, le véhicule redevient à trouver.
-    reopen: { admin: true, do: (id) => move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus validé.') },
+    // Pas encore payé : la livraison ne compte plus, sinon le prochain à le trouver la ferait compter deux fois. Payé : elle reste acquise.
+    reopen: { admin: true, do: (id) => tx(() => {
+      const paid = vehicle(id).paid_at !== null;
+      move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus validé.');
+      if (!paid) uncount(id);
+    }) },
   };
 
   // ---------- routes ----------
@@ -163,7 +167,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(await checkPassword(String(body.current ?? '').slice(0, 200), one('SELECT hash FROM users WHERE id = ?', me.id).hash), 'Le mot de passe actuel est incorrect.', 403);
     perAccount.clear(k);
     run('UPDATE users SET hash = ? WHERE id = ?', await hashPassword(body.next), me.id);
-    sess.dropUser(me.id, token);
+    links.dropUser(me.id); sess.dropUser(me.id, token);
     return {};
   });
 
@@ -202,7 +206,13 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     bump(); photos.queue(v.id);
     return {};
   });
-  on('DELETE', '/api/vehicles/:id', 'admin', ({ params: [id] }) => { vehicle(+id); run('DELETE FROM vehicles WHERE id = ?', +id); bump(); return {}; });
+  on('DELETE', '/api/vehicles/:id', 'admin', ({ params: [id] }) => {
+    vehicle(+id);
+    // Le PM perdrait sa trace de ce qu'on lui doit.
+    need(run("DELETE FROM vehicles WHERE id = ? AND NOT (status = 'validated' AND paid_at IS NULL)", +id).changes === 1, 'Ce véhicule est à payer. Marque-le payé ou remets-le à trouver avant de le supprimer.', 409);
+    bump();
+    return {};
+  });
   on('PUT', '/api/vehicles/:id/photo/:side', 'admin', async ({ params: [id, side], raw, body }) => {
     vehicle(+id);
     const file = raw ? await photos.save(raw) : await photos.link(text(body.url, 'Le lien', 2000));
@@ -233,6 +243,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
       need(boss || x.id === me.id || (x.role === 'pm' && body.role !== 'admin'), ONLY_SUPER, 403);
     };
     allowed(get());
+    need(body.password === undefined || +id !== me.id, 'Change ton mot de passe depuis « Mon compte », avec l’actuel.', 403);
     if (body.role !== undefined) role(body.role);
     if (body.active !== undefined) need(typeof body.active === 'boolean', 'État inconnu.');
     const hash = body.password !== undefined ? await hashPassword(password(body.password)) : null;
@@ -241,6 +252,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
       const r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
       need(u.id !== me.id || (r === 'admin' && active), 'Tu ne peux pas retirer tes propres droits.');
       run('UPDATE users SET role = ?, active = ?, hash = ? WHERE id = ?', r, active, hash ?? u.hash, u.id);
+      if (hash) links.dropUser(u.id);
     });
     if ((hash || body.active === false) && +id !== me.id) sess.dropUser(+id);
     bump();

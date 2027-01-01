@@ -40,7 +40,9 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Étapes : à trouver → trouvé → à payer (validé par un admin) → payé. La validation ajoute un véhicule au compteur. Un PM ne voit que ses propres véhicules dans « À payer » et « Payé ». Un véhicule payé disparaît de l'écran des admins ; « Annuler », dans le message affiché juste après, le remet à payer.
 - Compte « Sinners » (celui du groupe, reconnu à son identifiant) : ce qu'il trouve passe directement en payé et compte au compteur, sans validation.
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
-- Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.
+- Remettre à trouver un véhicule « À payer » retire sa livraison du compteur. Une fois payé, elle reste comptée, même si le véhicule est supprimé.
+- Un véhicule « À payer » ne se supprime pas : il faut d'abord le marquer payé ou le remettre à trouver.
+- Changer un mot de passe annule le lien de réinitialisation en attente. Un admin change le sien depuis « Mon compte », avec l'actuel.
 - Compteur des véhicules trouvés : admins seulement.
 - Stock (les admins voient et modifient les quantités, les PM n'y ont pas accès) : des appartements, avec leur argent et leur plafond, et des items découpés en étapes. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Items, étapes, prix de vente et appartements se gèrent dans Réglages, par le super admin seulement (vérifié par le serveur).
 - Ardoise (admins seulement, vérifié par le serveur) : ce qu'on doit à quelqu'un et ce qu'il nous doit, en texte libre (« 50.000$ », « 2 Uzi »). Une ardoise réglée passe dans « Réglées » et peut être remise en cours.
