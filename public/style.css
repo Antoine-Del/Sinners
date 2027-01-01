@@ -290,6 +290,8 @@ dialog footer .btn { flex: 1 1 auto; padding: 0 1rem; }
 
 #toast { position: fixed; z-index: 20; left: 50%; bottom: calc(var(--bar) + 1rem); transform: translate(-50%, 16px); opacity: 0; max-width: calc(100% - 2rem); width: max-content; background: var(--ink); color: var(--bg); padding: .8rem 1.25rem; border-radius: 999px; font-weight: 600; transition: transform .25s var(--ease), opacity .2s, visibility .25s; visibility: hidden; pointer-events: none; }
 #toast.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
+#toast:has(.btn) { display: flex; align-items: center; gap: 1rem; padding: .35rem .35rem .35rem 1.25rem; }
+#toast.on .btn { pointer-events: auto; background: var(--bg); color: var(--ink); }
 #toast.bad { background: #f7cfc7; color: #45150c; border-radius: var(--r-s); }
 @media (min-width: 800px) { #toast { bottom: 2rem; } }
 

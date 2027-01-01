@@ -8,6 +8,8 @@ let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0
 let cards = new Map();
 let asPm = sessionStorage.getItem('vue-pm') === '1';
 const isAdmin = () => me.role === 'admin' && !asPm;
+// Le compte du groupe : le serveur note payé ce qu'il trouve.
+const isHouse = () => me.name.toLowerCase() === 'sinners';
 const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
 
@@ -46,11 +48,11 @@ async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur du serveur. Réessaie dans un instant.'), { status: r.status });
   return j;
 }
-function toast(msg, bad) {
+function toast(msg, bad, undo) {
   // Au-dessus d'une fenêtre ouverte, le message doit être dans la même couche.
   (document.querySelector('dialog[open]') || document.body).append($toast);
-  $toast.textContent = msg; $toast.className = bad ? 'on bad' : 'on';
-  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.className = ''; }, bad ? 5000 : 2600);
+  $toast.replaceChildren(msg, ...(undo ? [button('Annuler', '', undo)] : [])); $toast.className = bad ? 'on bad' : 'on';
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.className = ''; }, undo ? 8000 : bad ? 5000 : 2600);
 }
 /** Désactive le bouton pendant l'appel et affiche l'erreur si besoin. */
 async function busy(btn, fn, errorEl) {
@@ -197,15 +199,15 @@ function accountDialog() {
 }
 
 // ---------- liste ----------
-// Un admin suit tous les véhicules. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
-const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer'], ['paid', 'Payé']] : [['todo', 'À trouver'], ['topay', 'À payer'], ['paid', 'Payé']]);
+// Un admin suit les véhicules jusqu'au paiement, ce qui est payé ne l'intéresse plus. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
+const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer']] : [['todo', 'À trouver'], ['topay', 'À payer'], ['paid', 'Payé']]);
 const stage = (v) => ({ todo: 'todo', delivered: isAdmin() ? 'found' : 'topay', validated: 'topay', paid: 'paid' })[v.status];
 const inTab = (v, t) => stage(v) === t && (t === 'todo' || isAdmin() || v.userId === me.id);
 function stateText(v) {
   const own = v.userId === me.id, who = v.user || 'un ancien compte';
   if (v.status === 'delivered') return isAdmin() ? `Trouvé par ${own ? 'toi' : who}` : 'En attente de validation';
   if (!isAdmin()) return v.status === 'paid' ? 'Payé' : 'Validé, paiement à venir';
-  return `${v.status === 'paid' ? 'Payé à' : 'À payer à'} ${own ? 'toi' : who}`;
+  return `À payer à ${own ? 'toi' : who}`;
 }
 let $tabs, $grid, $find, $toFind;
 function countToFind() {
@@ -268,16 +270,22 @@ function draw() {
 function empty(q) {
   const [t, p] = q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
-      : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: ['Rien à valider', 'Les véhicules trouvés par les PM arrivent ici.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules validés arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: isAdmin() ? ['Rien de payé', 'Les véhicules payés arrivent ici.'] : ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
+      : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: ['Rien à valider', 'Les véhicules trouvés par les PM arrivent ici.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules validés arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
   return h('div.empty', skull(), h('h2', t), h('p', p));
 }
 
 const DONE = { found: 'Trouvé. Un admin doit le valider.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Validé, à payer.', unvalidate: 'Validation annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
+// Un véhicule payé quitte l'écran d'un admin : l'erreur se rattrape tout de suite, depuis le message.
+const UNDO = { pay: 'unpay', found: 'lost' };
+function done(v, name) {
+  const back = name === 'pay' || (name === 'found' && isHouse()) ? UNDO[name] : null;
+  toast(name === 'found' && isHouse() ? 'Trouvé et payé.' : DONE[name], false, back && ((e) => busy(e.currentTarget, async () => { try { await api('POST', `/api/vehicles/${v.id}/${back}`); toast(DONE[back]); } finally { await refresh(); } })));
+}
 const act = (v, name) => (e) => {
   const card = e.currentTarget.closest('.v');
   return busy(e.currentTarget, async () => {
     clearTimeout(timer);
-    try { await api('POST', `/api/vehicles/${v.id}/${name}`); toast(DONE[name]); await fx.after(name, card); } finally { await refresh(); fx.settle(card); }
+    try { await api('POST', `/api/vehicles/${v.id}/${name}`); done(v, name); await fx.after(name, card); } finally { await refresh(); fx.settle(card); }
   });
 };
 /** Un seul bouton par carte ; le reste est dans le menu « … ». */
@@ -289,7 +297,7 @@ function choices(v) {
     if (admin) { main = ['Valider', 'validate', 'main']; more.push(['Remettre à trouver', 'refuse']); } else if (own) main = ['Je l’ai perdu', 'lost', ''];
   }
   if (v.status === 'validated' && admin) { main = ['Marquer payé', 'pay', 'main']; more.push(['Annuler la validation', 'unvalidate'], ['Remettre à trouver', 'reopen']); }
-  if (v.status === 'paid' && admin) more.push(['Pas encore payé', 'unpay'], ['Remettre à trouver', 'reopen']);
+  if (v.status === 'paid' && own && isHouse()) more.push(['Remettre à trouver', 'lost']);
   return { main, more };
 }
 function menu(v, more) {
