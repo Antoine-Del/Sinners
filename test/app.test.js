@@ -282,18 +282,6 @@ test('super admin : seul à gérer les admins, et protégé', async (t) => {
   const old = db.prepare("SELECT status, user_id FROM vehicles WHERE name = 'Ancien'").get(); assert.deepEqual([old.status, old.user_id], ['todo', null]); db.close();
 });
 
-test('prix des pièces : réglés par les admins seulement', async (t) => {
-  const { admin, login } = await boot(t), lea = await login('Lea');
-  const id = (await admin('POST', '/api/parts', { name: 'Moteur', price: 1500 })).body.id;
-  assert.equal((await admin('POST', '/api/parts', { name: 'moteur', price: 2 })).status, 409);
-  for (const price of [-1, 1.5, '100', null, 1e9]) assert.equal((await admin('POST', '/api/parts', { name: 'Porte', price })).status, 400, String(price));
-  for (const [m, p] of [['GET', '/api/parts'], ['POST', '/api/parts'], ['PATCH', `/api/parts/${id}`], ['DELETE', `/api/parts/${id}`]]) assert.equal((await lea(m, p, { name: 'X', price: 1 })).status, 403, m);
-  assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 2000 })).status, 200);
-  assert.deepEqual((await admin('GET', '/api/parts')).body, [{ id, name: 'Moteur', price: 2000 }]);
-  assert.equal((await admin('DELETE', `/api/parts/${id}`)).status, 200);
-  assert.equal((await admin('PATCH', `/api/parts/${id}`, { name: 'Moteur', price: 1 })).status, 404);
-});
-
 test('stock : admins seulement, réglages au super admin, mouvements complets ou rien', async (t) => {
   const { admin, login, client } = await boot(t);
   await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' });
@@ -504,8 +492,7 @@ test('compte Sinners admin : ni compteur, ni comptes, ni réglages, le reste com
   const { admin, login } = await boot(t), lea = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
   for (const name of ['Sinners', 'Max']) await admin('POST', '/api/users', { name, role: 'admin', password: 'motdepasse' });
   const [us, max] = [await login('Sinners'), await login('Max')];
-  const part = (await admin('POST', '/api/parts', { name: 'Moteur', price: 10 })).body.id;
-  for (const [m, p, b] of [['GET', '/api/scores'], ['GET', '/api/users'], ['PATCH', `/api/users/${lea}`, { active: false }], ['GET', '/api/parts'], ['POST', '/api/parts', { name: 'Porte', price: 5 }], ['PATCH', `/api/parts/${part}`, { name: 'Moteur', price: 5 }], ['DELETE', `/api/parts/${part}`], ['DELETE', `/api/users/${lea}`]]) {
+  for (const [m, p, b] of [['GET', '/api/scores'], ['GET', '/api/users'], ['PATCH', `/api/users/${lea}`, { active: false }], ['DELETE', `/api/users/${lea}`]]) {
     assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
     assert.notEqual((await max(m, p, b)).status, 403, `${m} ${p}`);
   }

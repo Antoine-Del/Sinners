@@ -42,7 +42,7 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Le compte « Sinners », admin ou PM, crée des comptes PM depuis la roue. Il ne crée pas d'admin, et ne voit ni ne modifie les comptes existants. Même admin, il n'a ni Compteur, ni Comptes, ni Réglages, ni « Vue Petite Main ». Il ne change pas son propre mot de passe, même par un lien : cela se fait depuis Comptes, par le super admin.
 - Pas de doublon : un véhicule encore à trouver ou trouvé ne s'ajoute pas une deuxième fois (même modèle, ou même nom pour un véhicule hors catalogue). Une liste collée garde le reste et dit ce qui a été ignoré. Une fois reçu ou payé, un véhicule peut être redemandé. Remettre un véhicule à trouver n'est jamais bloqué.
 - Liste fermée : le compte « Sinners » et le super admin ferment et rouvrent la liste depuis la page Véhicules. Fermée, les PM ne reçoivent plus les véhicules à trouver et ne peuvent plus en déclarer un. Les admins voient toujours tout. L'état est en base et survit à un redémarrage.
-- Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
+- Réglages (super admin seulement) : items du stock et appartements.
 - Remettre à trouver un véhicule « À payer » retire sa livraison du compteur. Une fois payé, elle reste comptée, même si le véhicule est supprimé.
 - Un véhicule « À payer » ne se supprime pas : il faut d'abord le marquer payé ou le remettre à trouver.
 - Mot de passe d'un PM : généré par le site à la création du compte, ou depuis « Modifier », et affiché une seule fois. Tant que le PM ne l'a pas remplacé par le sien, le serveur lui refuse tout le reste. Les comptes admin et « Sinners » gardent un mot de passe choisi à la main, sans changement imposé.

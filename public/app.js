@@ -181,7 +181,7 @@ const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', on
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const { historyView } = historyPage({ h, api, busy, button, heading, money });
-const allowed = (page) => (page === 'historique' ? isBoss() : !ADMIN_PAGES.includes(page) || (isAdmin() && !(isGroup() && GEAR_PAGES.includes(page))));
+const allowed = (page) => (['reglages', 'historique'].includes(page) ? isBoss() : !ADMIN_PAGES.includes(page) || (isAdmin() && !(isGroup() && GEAR_PAGES.includes(page))));
 /** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo. */
 async function homeView(main) {
   let page;
@@ -647,31 +647,7 @@ function userDialog(u, done) {
 }
 
 // ---------- réglages ----------
-function settingsView(main) {
-  const box = h('div', h('div.skeleton'));
-  main.append(h('div.narrow', heading('Réglages'), isBoss() && stockSettings(),
-    h('div.section', h('div', h('h2', 'Rachat des pièces'), h('p.muted', 'Prix payé pour une pièce.')), plusButton('Ajouter', () => partDialog(null, load))), box));
-  async function load() {
-    try {
-      const list = await api('GET', '/api/parts');
-      box.replaceChildren(list.length ? h('ul.rows', list.map((p) => h('li', h('span.who', p.name), h('span.price', money(p.price)), button('Modifier', '', () => partDialog(p, load), { 'aria-label': `Modifier ${p.name}` }))))
-        : h('div.empty', h('h2', 'Aucun prix défini'), h('p', 'Ajoute une pièce, par exemple un moteur ou une portière, et son prix de rachat.')));
-    } catch (e) { box.replaceChildren(h('p.error', e.message)); }
-  }
-  load();
-}
-function partDialog(p, done) {
-  const d = dialog(p ? `Modifier ${p.name}` : 'Nouvelle pièce');
-  const name = h('input', { value: p?.name ?? '', autocomplete: 'off', required: true, maxLength: 60 });
-  const price = h('input', { value: p ? p.price.toLocaleString('fr-FR') : '', inputMode: 'numeric', autocomplete: 'off', required: true, maxLength: 15 });
-  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, p ? 'Enregistrer' : 'Ajouter');
-  const del = p && removeButton(`/api/parts/${p.id}`, 'Confirmer la suppression', async () => { d.close(); toast(`${p.name} supprimé de la liste.`); await done(); }, err);
-  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-    await api(p ? 'PATCH' : 'POST', p ? `/api/parts/${p.id}` : '/api/parts', { name: name.value, price: whole(price.value) });
-    d.close(); toast(p ? 'Prix mis à jour.' : 'Pièce ajoutée.'); await done();
-  }, err); } }, field('Pièce', name), field('Prix de rachat ($)', price), err, h('footer', del, go)));
-  (p ? price : name).focus();
-}
+function settingsView(main) { main.append(h('div.narrow', heading('Réglages'), stockSettings())); }
 
 // ---------- démarrage ----------
 setInterval(checkBuild, 30_000);
