@@ -437,6 +437,17 @@ test('adresse principale : la page ouverte depuis une autre adresse y est renvoy
   for (const p of ['/healthz', '/app.js']) assert.equal((await get(p, { host: 'ancien.test' }))[0], 200);
 });
 
+test('compte Sinners : crée des comptes PM, et rien d’autre sur les comptes', async (t) => {
+  const { admin, login } = await boot(t), lea = await login('Lea');
+  await admin('POST', '/api/users', { name: 'Sinners', role: 'pm', password: 'motdepasse' });
+  const us = await login('Sinners'), make = async (c, name, role) => (await c('POST', '/api/users', { name, role, password: 'motdepasse' })).status;
+  assert.equal(await make(us, 'Nina', 'pm'), 200);
+  const nina = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Nina');
+  assert.deepEqual([nina.role, nina.super], ['pm', 0]); await login('Nina');
+  assert.deepEqual([await make(us, 'Chef', 'admin'), await make(us, 'Nina', 'pm'), await make(lea, 'Zoe', 'pm')], [403, 409, 403]);
+  for (const [m, p, b] of [['GET', '/api/users'], ['PATCH', `/api/users/${nina.id}`, { password: 'nouveau-mdp' }], ['PATCH', `/api/users/${nina.id}`, { active: false }], ['DELETE', `/api/users/${nina.id}`]]) assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
+});
+
 test('liste fermée : plus rien à trouver pour les PM, le reste continue', async (t) => {
   const { app, admin, login, list } = await boot(t), lea = await login('Lea');
   for (const [name, role] of [['Sinners', 'pm'], ['Chef', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });

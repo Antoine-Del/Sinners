@@ -275,7 +275,9 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   });
 
   on('GET', '/api/users', 'admin', () => all('SELECT id, name, role, super, active FROM users WHERE deleted = 0 ORDER BY active DESC, super DESC, role, name COLLATE NOCASE'));
-  on('POST', '/api/users', 'admin', async ({ body, me }) => {
+  // Le compte Sinners, même PM, crée des comptes PM. Il ne voit ni ne modifie les comptes existants.
+  on('POST', '/api/users', 'user', async ({ body, me }) => {
+    need(me.role === 'admin' || isHouse(me), 'Action réservée aux admins.', 403);
     const name = account(body.name), r = role(body.role);
     need(r === 'pm' || me.super, ONLY_SUPER, 403);
     const hash = await hashPassword(password(body.password));

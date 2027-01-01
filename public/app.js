@@ -203,6 +203,8 @@ function gearMenu(page) {
     me.role === 'admin' && h('nav.links', { 'aria-label': 'Administration' },
       GEAR_PAGES.filter(allowed).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
       h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
+    // Le compte Sinners, s'il est PM, crée des comptes PM sans voir la page Comptes.
+    me.role !== 'admin' && me.house === me.id && h('nav.links', { 'aria-label': 'Comptes' }, h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM')),
     h('p.muted.lab', 'Apparence'), look,
     h('div.links', h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
       h('button', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); }) }, 'Se déconnecter')),
@@ -565,12 +567,12 @@ function usersView(main) {
   load();
 }
 function newUserDialog(done) {
-  const d = dialog('Nouveau compte');
+  const d = dialog(me.role === 'admin' ? 'Nouveau compte' : 'Nouveau compte PM');
   const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
   const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
   const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
-  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done(); }, err); } },
-    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), err, h('footer', go)));
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done?.(); }, err); } },
+    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), err, h('footer', go)));
   name.focus();
 }
 function userDialog(u, done) {
@@ -582,7 +584,7 @@ function userDialog(u, done) {
     busy(del, async () => { await api('DELETE', `/api/users/${u.id}`); d.close(); toast(`Compte ${u.name} supprimé.`); await done(); }, err);
   });
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
-    me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
+    !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
     h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go, del)));
 }
 
