@@ -164,17 +164,14 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .head .btn.icon { width: 44px; min-height: 44px; margin-right: -.75rem; background: none; color: var(--ink-2); }
 .head .btn.icon:hover { color: var(--ink); }
 .info { font-size: .9375rem; color: var(--ink-2); margin-top: -.25rem; overflow-wrap: anywhere; }
-.also { margin-top: .25rem; }
 .tick { stroke: var(--bg); }
 .state { display: flex; align-items: center; gap: .5rem; font-weight: 500; margin-top: .75rem; overflow-wrap: anywhere; }
 .state svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .v > .btn { width: 100%; margin-top: 1rem; }
-.accepts { margin-bottom: 1rem; }
 /* Tablette et fenêtre d'ordinateur : autant de colonnes que la largeur en permet sans tasser, bouton sous le texte. */
 @media (min-width: 640px) {
   .grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 2.25rem 1.25rem; }
   .head h3 { font-size: 1.5rem; padding: .25rem 0; } .info { margin-top: 0; } .v > .btn { margin-top: auto; } .v > :nth-last-child(2) { margin-bottom: 1rem; }
-  .also { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
 @media (min-width: 1200px) {
   body:has(main.list) .top, main.list { max-width: 1680px; }
@@ -193,7 +190,8 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
   .shot, .head { grid-column: 1 / -1; } .shot { height: min(var(--shot), 56.25cqw); aspect-ratio: auto; }
   .head { margin: .25rem 0 0; min-height: 0; } .head h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .v > p, .v > p:nth-last-child(2) { grid-column: 1; margin: 0; line-height: 1.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .v > p.also, .v > .state { display: block; } .state svg { width: 16px; height: 16px; margin-right: .5rem; vertical-align: -3px; }
+  .v[data-s=todo] > .info { grid-row: 3 / 5; align-self: center; }
+  .v > .state { display: block; } .state svg { width: 16px; height: 16px; margin-right: .5rem; vertical-align: -3px; }
   .v > .btn { grid-area: 3 / 2 / 5 / 3; align-self: center; width: auto; min-height: 44px; margin: 0; }
   .skeleton { height: calc(var(--shot) + 6rem); }
 }

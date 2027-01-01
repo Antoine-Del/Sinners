@@ -251,7 +251,7 @@ function draw() {
   // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
   $find.hidden = vehicles.length < 8 && !query;
   const q = fold(query.trim());
-  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''} ${v.status === 'todo' ? v.also.join(' ') : ''}`).includes(q)));
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
   const els = shown.map((v) => {
     const sig = JSON.stringify(v), old = cards.get(v.id);
     if (old?.sig === sig) return old.el;
@@ -307,7 +307,6 @@ function menu(v, more) {
   d.append(h('div.menu', more.map(([label, name]) => button(label, '', go(name))),
     isAdmin() && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
 }
-const also = (v) => `Accepté aussi : ${v.also.join(', ')}`;
 function card(v) {
   const { main, more } = choices(v);
   const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
@@ -325,12 +324,11 @@ function card(v) {
     h('div.head', h('h3', { title: v.name }, v.name), sides,
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
     h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
-    v.status === 'todo' && v.also.length > 0 && h('p.info.also', { title: also(v) }, also(v)),
     v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), stateText(v)),
     main && button(main[0], main[2], act(v, main[1])));
 }
 function lightbox(v, shots) {
-  dialog(v.name, '.wide').append(v.status === 'todo' && v.also.length ? h('p.muted.accepts', also(v)) : '', h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
+  dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
 }
 
 // ---------- ajout ----------
