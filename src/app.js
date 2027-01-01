@@ -66,7 +66,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   }
   const listVehicles = () => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.created_at DESC, v.id DESC`)
-    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
+    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '', also: c?.also || [] }; });
 
   // ---------- changements de statut ----------
   const move = (id, from, set, args, conflict) => {

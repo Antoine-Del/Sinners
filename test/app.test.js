@@ -277,6 +277,15 @@ test('wiki : la bonne voiture et la bonne vue', () => {
   assert.equal(photoUrl('FrontQuarter de l’été.png').includes(' '), false);
 });
 
+test('variantes : les autres versions du même modèle sont indiquées', async (t) => {
+  const { admin, list } = await boot(t);
+  await admin('POST', '/api/vehicles', { items: [{ model: 'buffalo' }, { model: 'buffalo4' }, { model: 'adder' }, { model: 'polbuffalo' }, { name: 'Moddée' }] });
+  const also = Object.fromEntries((await list()).map((v) => [v.name, v.also]));
+  assert.deepEqual(also.Buffalo, ['Buffalo EVX', 'Buffalo S', 'Buffalo STX']);
+  assert.deepEqual(also['Buffalo STX'], ['Buffalo', 'Buffalo EVX', 'Buffalo S']);
+  for (const n of ['Adder', 'Buffalo Cruiser', 'Moddée']) assert.deepEqual(also[n], [], n);
+});
+
 test('ardoise : admins seulement, texte libre, réglée puis remise en cours', async (t) => {
   const { admin, login } = await boot(t);
   const lea = await login('Lea');
