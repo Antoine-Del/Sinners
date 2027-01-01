@@ -6,6 +6,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY src ./src
 COPY data ./data
 COPY public ./public
+COPY private ./private
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 3000

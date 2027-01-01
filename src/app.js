@@ -11,6 +11,7 @@ import { debts } from './debts.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
 
 const PUBLIC = new URL('../public/', import.meta.url).pathname;
+const PRIVATE = new URL('../private/', import.meta.url).pathname;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -40,13 +41,16 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     console.log('Premier compte admin créé.');
   }
 
-  const files = new Map(readdirSync(PUBLIC, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
+  const load = (dir) => new Map(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
     const p = join(f.parentPath, f.name), body = readFileSync(p);
-    return [`/${p.slice(PUBLIC.length)}`, { body, type: MIME[extname(p)] || 'application/octet-stream', etag: `"${createHash('sha1').update(body).digest('hex')}"` }];
+    return [`/${p.slice(dir.length)}`, { body, type: MIME[extname(p)] || 'application/octet-stream', etag: `"${createHash('sha1').update(body).digest('hex')}"` }];
   }));
 
+  // La page d'accueil et ses photos : jamais servies à un PM.
+  const files = load(PUBLIC), adminFiles = load(PRIVATE);
+
   // Change dès qu'un fichier de l'interface change : les pages ouvertes proposent alors de recharger.
-  const build = createHash('sha1').update([...files].map(([p, f]) => p + f.etag).sort().join()).digest('hex').slice(0, 12);
+  const build = createHash('sha1').update([...files, ...adminFiles].map(([p, f]) => p + f.etag).sort().join()).digest('hex').slice(0, 12);
   files.set('/version.json', { body: Buffer.from(JSON.stringify({ version: build })), type: 'application/json', etag: `"${build}"` });
 
   // ---------- validation ----------
@@ -64,8 +68,10 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const r = run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), now, now);
     return Number(r.lastInsertRowid);
   }
-  const listVehicles = () => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
-    FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ORDER BY v.created_at DESC, v.id DESC`)
+  // Un PM ne reçoit que les véhicules à trouver et ceux que son compte a trouvés.
+  const SEEN = "(v.status = 'todo' OR v.user_id = ?)";
+  const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
+    FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ${me.role === 'admin' ? '' : `WHERE ${SEEN}`} ORDER BY v.created_at DESC, v.id DESC`, ...(me.role === 'admin' ? [] : [me.id]))
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '', also: c?.also || [] }; });
 
   // ---------- changements de statut ----------
@@ -79,7 +85,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
       const r = run("UPDATE vehicles SET status = 'delivered', user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", me.id, Date.now(), id);
       if (r.changes === 1) return;
       const v = vehicle(id), who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
-      throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${who} l’a déjà trouvé.`);
+      throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${me.role === 'admin' ? who : 'quelqu’un'} l’a déjà trouvé.`);
     } },
     lost: { do: (id, me) => move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.') },
     refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule a déjà été traité.') },
@@ -150,7 +156,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return {};
   });
 
-  on('GET', '/api/vehicles', 'user', ({ url }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, vehicles: listVehicles() }));
+  on('GET', '/api/vehicles', 'user', ({ url, me }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, vehicles: listVehicles(me) }));
   on('GET', '/api/scores', 'admin', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
     FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
     ORDER BY deliveries DESC, u.name COLLATE NOCASE`));
@@ -263,7 +269,17 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const st = stock({ db, on, need, text, one, all, run, tx });
   debts({ on, need, text, one, all, run });
   st.seed(stockSeed); st.seedIcons(stockIcons);
-  on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
+  on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res, me }) => {
+    need(me.role === 'admin' || one(`SELECT 1 FROM vehicles v WHERE (v.front = ? OR v.rear = ?) AND ${SEEN}`, f, f, me.id), 'Photo introuvable.', 404);
+    return sendPhoto(res, f);
+  });
+  on('GET', '/api/accueil/([a-z]+\\.(?:js|webp))', 'admin', ({ params: [name], res }) => {
+    const f = adminFiles.get(`/${name}`);
+    need(f, 'Page introuvable.', 404);
+    res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': f.body.length, 'Cache-Control': 'no-store' });
+    res.end(f.body);
+    return SENT;
+  });
 
   // ---------- http ----------
   const SENT = Symbol('sent');

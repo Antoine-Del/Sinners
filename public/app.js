@@ -1,7 +1,6 @@
 import * as fx from './fx.js';
 import { stockPages } from './stock.js';
 import { debtPages } from './debts.js';
-import { homePage } from './home.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
@@ -137,7 +136,7 @@ async function checkBuild() {
 
 // ---------- structure ----------
 // Un PM n'a que la liste des véhicules. Le serveur refuse aussi les données de ces pages.
-const ADMIN_PAGES = ['stock', 'ardoise', 'compteur', 'comptes', 'reglages'];
+const ADMIN_PAGES = ['', 'stock', 'ardoise', 'compteur', 'comptes', 'reglages'];
 const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 /** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
 function whole(text) {
@@ -159,11 +158,13 @@ const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', on
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const allowed = (page) => !ADMIN_PAGES.includes(page) || isAdmin();
-const photosView = homePage({ h, heading });
-/** L'accueil s'ouvre en touchant le logo : la barre du bas est déjà pleine. */
-function homeView(main) {
+/** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo : la barre du bas est déjà pleine. */
+async function homeView(main) {
+  let page;
+  try { page = await import('/api/accueil/home.js'); } catch { location.hash = 'vehicules'; return; }
+  if (!main.isConnected) return;
   $toFind = h('a.btn.main', { href: '#vehicules' });
-  countToFind(); photosView(main, $toFind); refresh();
+  countToFind(); page.homePage({ h, heading })(main, $toFind); refresh();
 }
 const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
@@ -172,10 +173,10 @@ function render() {
   if (link) return resetView(link[1]);
   if (!me) return loginView();
   let page = location.hash.slice(1);
-  if (!Object.hasOwn(pages, page) || !allowed(page)) page = '';
+  if (!Object.hasOwn(pages, page) || !allowed(page)) page = isAdmin() ? '' : 'vehicules';
   const links = Object.entries(pages).filter(([k]) => k && allowed(k));
   const main = h('main');
-  $app.replaceChildren(h('header.top', h('a.brand', { href: '#', 'aria-label': 'Sinners, accueil', 'aria-current': page ? null : 'page' }, mark()),
+  $app.replaceChildren(h('header.top', isAdmin() ? h('a.brand', { href: '#', 'aria-label': 'Sinners, accueil', 'aria-current': page ? null : 'page' }, mark()) : h('span.brand', mark()),
     links.length > 1 && h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
     me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
