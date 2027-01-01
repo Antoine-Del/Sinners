@@ -3,6 +3,9 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   const nf = (n) => n.toLocaleString('fr-FR');
   // « 1 pochon », « 3 pochons » : les étapes sont saisies au pluriel, un seul mot perd son « s ».
   const label = (n, unit) => (n > 1 ? unit : unit.replace(/^(\S+)s$/, '$1')).toLowerCase();
+  /** Un item simple a une seule étape, sans nom : on montre juste le nombre. */
+  const count = (n, u) => [h('strong', nf(n)), u.name && ` ${label(n, u.name)}`];
+  const isSimple = (i) => i.units.length === 1 && !i.units[0].name;
   const ICONS = { box: 'Carton', sprig: 'Branche', leaf: 'Feuille', pill: 'Gélule', cloud: 'Nuage', gem: 'Cristal', cash: 'Argent', gun: 'Arme', ammo: 'Munitions', bottle: 'Bouteille', key: 'Clé', tool: 'Outil' };
   const sign = (name) => icon(`g-${ICONS[name] ? name : 'box'}`, 'g');
   const load = () => api('GET', '/api/stock');
@@ -34,8 +37,8 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
             missing ? h('p.muted', `${missing} prix ${isBoss() ? 'à mettre dans ' : `manquant${missing > 1 ? 's' : ''}`}`, isBoss() && h('a', { href: '#reglages' }, 'Réglages')) : h('p.muted', 'Hors réserve'))),
         h('div.totals', { role: 'group', 'aria-label': 'Stock total, filtrer par item' }, items.map((i) => h('button', { type: 'button', 'data-item': i.id, 'aria-pressed': String(i.id === only), onclick: () => pick(i.id) },
           h('b.tag', sign(i.icon), i.name),
-          h('span.steps', i.units.map((u) => { const n = total(u); return h(n ? 'span' : 'span.zero', h('strong', nf(n)), ` ${label(n, u.name)}`); })),
-          has(Object.fromEntries(i.units.map((u) => [u.id, total(u, 'reserve')])), i) && h('small', `Réserve : ${i.units.filter((u) => total(u, 'reserve')).map((u) => `${nf(total(u, 'reserve'))} ${label(total(u, 'reserve'), u.name)}`).join(', ')}`)))),
+          h('span.steps', i.units.map((u) => { const n = total(u); return h(n ? 'span' : 'span.zero', count(n, u)); })),
+          has(Object.fromEntries(i.units.map((u) => [u.id, total(u, 'reserve')])), i) && h('small', `Réserve : ${i.units.filter((u) => total(u, 'reserve')).map((u) => `${nf(total(u, 'reserve'))} ${label(total(u, 'reserve'), u.name)}`.trim()).join(', ')}`)))),
         h('div.section', h('h2', item ? `Où est : ${item.name}` : 'Appartements'), item && button('Tout voir', 'quiet', () => pick(only))),
         shown.length ? h('div.places', shown.map((p) => place(p, item ? [item] : items, () => editDialog(p, items, only, refresh)))) : h('p.muted', 'Aucun appartement n’en a.'));
     }
@@ -43,7 +46,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   }
   function place(p, items, edit) {
     const line = (i, set, reserve) => has(set, i) && h(reserve ? 'li.apart' : 'li', h('span.tag', sign(i.icon), h('span', i.name, reserve && h('small', 'réserve'))),
-      h('span.steps', i.units.filter((u) => set[u.id]).map((u) => h('span', h('strong', nf(set[u.id])), ` ${label(set[u.id], u.name)}`))));
+      h('span.steps', i.units.filter((u) => set[u.id]).map((u) => h('span', count(set[u.id], u)))));
     const lines = items.flatMap((i) => [line(i, p.stock), line(i, p.reserve, true)]).filter(Boolean);
     const over = p.max !== null && p.cash > p.max;
     return h('article.place', h('div.head', h('h3', p.name), h('p', h(over ? 'strong.over' : 'strong', money(p.cash)), p.max !== null && h('span.muted', ` / ${money(p.max)}`))),
@@ -57,7 +60,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     const d = dialog(p.name, '.place-edit'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
     const row = (key, name, now, change, item) => ({ key, name, now, change, raw: '', item });
     const parts = [{ id: 0, icon: 'cash', name: 'Argent', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name,
-      rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name, (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, reserve }))) }))];
+      rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name || 'Quantité', (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, simple: !u.name, reserve }))) }))];
     let at = parts.find((x) => x.id === first) || parts[0];
     /** Comme avec le bot : « +10 » ajoute, « -10 » retire, « 10 » remplace. */
     const read = (r) => {
@@ -103,7 +106,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
         let c;
         try { c = read(r); } catch (x) { show(part); throw x; }
         if (!c) continue;
-        if (c.to < 0) { show(part); throw new Error(`${part.id ? `${part.name}, ${r.name.toLowerCase()}` : 'Argent'} : il n’y en a que ${nf(r.now)}.`); }
+        if (c.to < 0) { show(part); throw new Error(`${part.id ? `${part.name}${r.simple ? '' : `, ${r.name.toLowerCase()}`}` : 'Argent'} : il n’y en a que ${nf(r.now)}.`); }
         const move = { op: c.op, n: c.n };
         if (r.unit) send.lines.push({ ...move, unit: r.unit, reserve: r.reserve }); else send.cash = move;
       }
@@ -120,35 +123,49 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
     async function refresh() {
       try {
         const { items, places } = await load();
-        itemsBox.replaceChildren(items.length ? h('ul.rows', items.map((i) => h('li', sign(i.icon), h('span.who', i.name, h('small', i.units.map((u) => (u.price === null ? u.name : `${u.name} ${money(u.price)}`)).join(' · '))),
+        itemsBox.replaceChildren(items.length ? h('ul.rows', items.map((i) => h('li', sign(i.icon), h('span.who', i.name, h('small', i.units.map((u) => (u.price === null ? u.name : `${u.name} ${money(u.price)}`.trim())).join(' · '))),
           button('Modifier', '', () => itemDialog(i, refresh), { 'aria-label': `Modifier ${i.name}` })))) : h('p.muted.nothing', 'Aucun item pour le moment.'));
         placesBox.replaceChildren(places.length ? h('ul.rows', places.map((p) => h('li', h('span.who', p.name, h('small', p.max === null ? 'Sans plafond' : `Plafond ${money(p.max)}`)),
           button('Modifier', '', () => placeDialog(p, refresh), { 'aria-label': `Modifier ${p.name}` })))) : h('p.muted.nothing', 'Aucun appartement pour le moment.'));
       } catch (e) { itemsBox.replaceChildren(h('p.error', { role: 'alert' }, e.message)); }
     }
     refresh();
-    return [h('div.section', h('div', h('h2', 'Items du stock'), h('p.muted', 'Leurs étapes et leur prix de vente.')), plusButton('Ajouter', () => itemDialog(null, refresh))), itemsBox,
+    return [h('div.section', h('div', h('h2', 'Items du stock'), h('p.muted', 'Leur prix de vente, et leurs étapes s’il y en a.')), plusButton('Ajouter', () => itemDialog(null, refresh))), itemsBox,
       h('div.section', h('div', h('h2', 'Appartements'), h('p.muted', 'Où le stock est rangé.')), plusButton('Ajouter', () => placeDialog(null, refresh))), placesBox];
   }
   function itemDialog(i, done) {
     const d = dialog(i ? `Modifier ${i.name}` : 'Nouvel item'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, i ? 'Enregistrer' : 'Ajouter');
     const name = h('input', { value: i?.name ?? '', autocomplete: 'off', required: true, maxLength: 40 });
     const list = h('ul.steplist'), rows = [];
+    // Sans étape, l'item n'a qu'une quantité et un prix. La première étape ajoutée reprend les deux.
+    const simple = { id: undefined, price: h('input', { inputMode: 'numeric', autocomplete: 'off', maxLength: 15 }) };
+    const priceField = field('Prix de vente ($)', simple.price), stepsLabel = h('p.lab', 'Étapes et prix de vente'), kept = h('p.hint', 'La quantité déjà en stock passe dans la première étape.');
+    const mode = () => { priceField.hidden = rows.length > 0; stepsLabel.hidden = list.hidden = !rows.length; kept.hidden = !i || !isSimple(i) || !rows.length; };
+    const addStep = () => {
+      const n = rows.length ? add() : add({ id: simple.id, name: '' });
+      if (rows.length === 1) rows[0].price.value = simple.price.value;
+      mode(); n.focus();
+    };
     const add = (u) => {
       const n = h('input', { value: u?.name ?? '', placeholder: 'Paquets', 'aria-label': 'Nom de l’étape', autocomplete: 'off', required: true, maxLength: 30 });
       const price = h('input', { value: u?.price != null ? nf(u.price) : '', placeholder: 'Prix $', 'aria-label': 'Prix de vente d’une unité', inputMode: 'numeric', autocomplete: 'off', maxLength: 15 });
-      const r = { get: () => ({ id: u?.id, name: n.value, price: price.value.trim() ? whole(price.value) : null }) };
-      const el = h('li', n, price, h('button.btn.quiet.icon', { type: 'button', 'aria-label': 'Retirer cette étape', onclick: () => { if (rows.length === 1) { err.textContent = 'Garde au moins une étape.'; return; } rows.splice(rows.indexOf(r), 1); el.remove(); } }, icon('close')));
+      const r = { price, get: () => ({ id: u?.id, name: n.value, price: price.value.trim() ? whole(price.value) : null }) };
+      const el = h('li', n, price, h('button.btn.quiet.icon', { type: 'button', 'aria-label': 'Retirer cette étape', onclick: () => {
+        if (rows.length === 1) { simple.id = u?.id; simple.price.value = price.value; }
+        rows.splice(rows.indexOf(r), 1); el.remove(); mode();
+      } }, icon('close')));
       rows.push(r); list.append(el); return n;
     };
-    (i?.units ?? [null]).forEach(add);
+    if (i && !isSimple(i)) i.units.forEach(add);
+    else if (i) { simple.id = i.units[0].id; simple.price.value = i.units[0].price === null ? '' : nf(i.units[0].price); }
+    mode();
     let pic = ICONS[i?.icon] ? i.icon : 'box';
     const pics = h('div.pics', { role: 'group', 'aria-label': 'Icône' }, Object.entries(ICONS).map(([k, label]) => h('button', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(k === pic), onclick: (e) => { pic = k; [...pics.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, sign(k))));
     d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-      await api(i ? 'PATCH' : 'POST', i ? `/api/stock/items/${i.id}` : '/api/stock/items', { name: name.value, icon: pic, units: rows.map((r) => r.get()) });
+      await api(i ? 'PATCH' : 'POST', i ? `/api/stock/items/${i.id}` : '/api/stock/items', { name: name.value, icon: pic, units: rows.length ? rows.map((r) => r.get()) : [{ id: simple.id, name: '', price: simple.price.value.trim() ? whole(simple.price.value) : null }] });
       d.close(); toast(i ? 'Item mis à jour.' : 'Item ajouté.'); await done();
-    }, err); } }, field('Item', name), h('p.lab', 'Icône'), pics, h('p.lab', 'Étapes et prix de vente'), list, button('Ajouter une étape', '', () => add().focus()),
-    h('p.hint', 'Le prix est facultatif. Il sert à calculer la valeur marchande.'), err,
+    }, err); } }, field('Item', name), h('p.lab', 'Icône'), pics, priceField, stepsLabel, list, kept, button('Ajouter une étape', '', addStep),
+    h('p.hint', 'Prix et étapes sont facultatifs. Le prix sert à calculer la valeur marchande.'), err,
     h('footer', i && removeButton(`/api/stock/items/${i.id}`, 'Confirmer, stock compris', async () => { d.close(); toast(`${i.name} supprimé.`); await done(); }, err), go)));
     if (!i) name.focus();
   }

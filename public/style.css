@@ -243,7 +243,7 @@ main a:not(.btn) { color: var(--accent); text-underline-offset: 3px; }
 .steps strong { color: var(--ink); font-weight: 600; font-size: 1.0625rem; }
 .steps .zero, .steps .zero strong { color: var(--ink-3); font-weight: 400; }
 .totals { margin-bottom: 2.75rem; }
-.totals button { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: center; gap: 0 1rem; width: calc(100% + 1.5rem); margin: 0 -.75rem; padding: .625rem .75rem; min-height: 48px; border: 0; border-radius: var(--r-s); background: none; text-align: left; transition: background .18s; }
+.totals button { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: center; gap: 0 1rem; width: calc(100% + 1.5rem); margin: 0 -.75rem; padding: .625rem .75rem; min-height: 48px; border: 0; border-radius: var(--r-s); background: none; text-align: left; transition: background .18s; }
 .totals button:hover { background: var(--panel); } .totals button[aria-pressed=true] { background: var(--panel-2); }
 .totals b, .place h3 { font: 700 1.625rem/1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; overflow-wrap: anywhere; }
 .totals small { grid-column: 2; color: var(--ink-2); font-size: .875rem; }
@@ -261,7 +261,7 @@ main a:not(.btn) { color: var(--accent); text-underline-offset: 3px; }
 dialog form > .tabs { margin-bottom: 1rem; }
 details { margin-bottom: .5rem; } summary { min-height: 44px; display: flex; align-items: center; color: var(--ink-2); font-weight: 500; cursor: pointer; }
 summary::before { content: '+'; width: 1.25rem; } details[open] summary::before { content: '−'; }
-.steplist { list-style: none; padding: 0; } .steplist li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: .5rem; margin-bottom: .5rem; align-items: center; }
+.steplist { list-style: none; padding: 0; } .steplist li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: .5rem; margin-bottom: .5rem; align-items: center; } .steplist + .hint { margin: 0 0 .75rem; }
 .narrow > .section { margin-top: 2.5rem; } .narrow > .title + .section { margin-top: 0; }
 .hint.error { color: var(--danger); }
 .tabs { scroll-padding: 0 1.25rem; }
@@ -270,7 +270,7 @@ summary::before { content: '+'; width: 1.25rem; } details[open] summary::before 
 .move label { grid-area: name; align-self: end; margin: 0; } .move .hint { grid-area: hint; align-self: start; margin: 0; } .move input { grid-area: input; }
 .signs { grid-area: keys; display: flex; } .signs button { width: 44px; height: 52px; border: 0; border-radius: var(--r-s); background: none; font-size: 1.375rem; color: var(--ink-2); }
 .signs button:hover { color: var(--ink); } .signs button[aria-pressed=true] { background: var(--on); color: var(--on-ink); }
-@media (max-width: 799px) { .sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .sum { font-size: 2.25rem; } .totals button { grid-template-columns: 7.75rem minmax(0, 1fr); } .totals b, .place h3 { font-size: 1.5rem; } }
+@media (max-width: 799px) { .sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .sum { font-size: 2.25rem; } .totals button { grid-template-columns: 9.25rem minmax(0, 1fr); gap: 0 .75rem; } .totals b { font-size: 1.2rem; } .place h3 { font-size: 1.5rem; } }
 /* Ardoise */
 .debts { list-style: none; padding: 0; } .debts li { padding-top: 1.25rem; } .debts li + li { margin-top: 1.75rem; }
 .debts h3 { font: 700 1.625rem/1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; overflow-wrap: anywhere; }
