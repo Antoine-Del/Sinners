@@ -462,3 +462,48 @@ test('liste fermée : plus rien à trouver pour les PM, le reste continue', asyn
   assert.deepEqual(await ids(lea), [a, b]);
   assert.equal((await lea('POST', `/api/vehicles/${b}/found`)).status, 200);
 });
+
+test('historique : qui a changé quoi, pour le super admin seulement', async (t) => {
+  const { admin, login, app } = await boot(t);
+  for (const [name, role] of [['Max', 'admin'], ['Sinners', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });
+  const [lea, max, us] = [await login('Lea'), await login('Max'), await login('Sinners')];
+  const ok = async (c, m, p, b) => { const r = await c(m, p, b); assert.equal(r.status, 200, `${m} ${p}`); return r.body; };
+  const get = async (q = '') => (await ok(admin, 'GET', `/api/history${q}`)).rows;
+  const last = async () => { const r = (await get())[0]; return [r.who, r.action, r.subject, r.info]; };
+  for (const c of [lea, max, us]) assert.equal((await c('GET', '/api/history')).status, 403);
+  assert.deepEqual(await get(), []);
+
+  await ok(admin, 'POST', '/api/stock/items', { name: 'Truc', units: [{ name: 'Pochons' }] });
+  const { id: place } = await ok(admin, 'POST', '/api/stock/places', { name: 'Appart' });
+  const unit = (await ok(admin, 'GET', '/api/stock')).items[0].units[0].id, move = `/api/stock/places/${place}/move`;
+  await ok(max, 'POST', move, { cash: { op: 'set', n: 500 }, lines: [{ unit, op: 'add', n: 3 }, { unit, op: 'add', n: 2, reserve: true }] });
+  assert.deepEqual(await last(), ['Max', 'move', 'Appart', { changes: [{ label: 'Argent', from: 0, to: 500, cash: true }, { label: 'Truc, Pochons', from: 0, to: 3 }, { label: 'Truc, Pochons (réserve)', from: 0, to: 2 }] }]);
+  // Ni un mouvement refusé, ni un chiffre inchangé ne laissent de trace.
+  assert.equal((await max('POST', move, { cash: { op: 'set', n: 9 }, lines: [{ unit, op: 'add', n: -9 }] })).status, 409);
+  await ok(max, 'POST', move, { cash: { op: 'set', n: 500 } });
+  assert.equal((await get()).length, 1);
+  await ok(admin, 'DELETE', `/api/stock/places/${place}`);
+  assert.deepEqual((await last())[3].changes.map((c) => [c.from, c.to]), [[500, 0], [3, 0], [2, 0]]);
+
+  const [a, b] = (await ok(admin, 'POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }] })).ids;
+  await ok(lea, 'POST', `/api/vehicles/${a}/found`); await ok(us, 'POST', `/api/vehicles/${a}/validate`); await ok(max, 'POST', `/api/vehicles/${a}/pay`);
+  assert.equal((await max('POST', `/api/vehicles/${a}/pay`)).status, 409);
+  await ok(max, 'DELETE', `/api/vehicles/${a}`);
+  // Au nom de Sinners, mais c'est bien le compte connecté qui est noté.
+  await ok(admin, 'POST', `/api/vehicles/${b}/found`); app.db.exec('UPDATE vehicles SET settle_at = 1'); app.settle();
+  await ok(us, 'POST', `/api/vehicles/${b}/lost`);
+  assert.deepEqual((await get('?area=vehicle')).reverse().map((r) => [r.who, r.action, r.info.finder, r.info.wasPaid]), [
+    ['Lea', 'found', 'Lea', false], ['Sinners', 'validate', 'Lea', false], ['Max', 'pay', 'Lea', false], ['Max', 'delete', 'Lea', true],
+    ['Boss', 'found', 'Sinners', false], [null, 'settle', 'Sinners', false], ['Sinners', 'lost', 'Sinners', true]]);
+
+  const { id: debt } = await ok(max, 'POST', '/api/debts', { who: 'Ballas', owed: '50$' });
+  await ok(admin, 'PATCH', `/api/debts/${debt}`, { who: 'Ballas', owed: '80$' });
+  assert.deepEqual(await last(), ['Boss', 'edit', 'Ballas', { changes: [{ label: 'On leur doit', from: '50$', to: '80$' }] }]);
+  await ok(max, 'POST', `/api/debts/${debt}/settle`); assert.deepEqual(await last(), ['Max', 'settle', 'Ballas', { owed: '80$', due: null }]);
+  await ok(max, 'DELETE', `/api/debts/${debt}`); assert.equal((await last())[1], 'delete');
+
+  for (let i = 0; i < 50; i++) app.db.prepare("INSERT INTO history (at, who, area, action, subject, info) VALUES (1, 'x', 'stock', 'move', 'y', '{}')").run();
+  const page = await ok(admin, 'GET', '/api/history'), rest = await ok(admin, 'GET', `/api/history?before=${page.rows.at(-1).id}`);
+  assert.deepEqual([page.rows.length, page.more, rest.rows.length, rest.more], [50, true, 13, false]);
+  assert.equal((await admin('GET', '/api/history?area=autre')).status, 400);
+});

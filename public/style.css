@@ -329,3 +329,11 @@ dialog footer .btn { flex: 1 1 auto; padding: 0 1rem; }
 @media (min-width: 800px) { #toast { bottom: 2rem; } }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }
+/* Historique */
+.log { margin: 1.5rem 0 2.5rem; } .log h2 { font-size: 1.125rem; color: var(--ink-2); } .log h2::first-letter { text-transform: uppercase; }
+.log ol, .log ul { list-style: none; padding: 0; } .log ol > li { padding: 1rem 0; }
+.log h3 { font: 700 1.5rem/1.1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; overflow-wrap: anywhere; min-width: 0; }
+.log .top-line { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; } .log time { color: var(--ink-2); font-size: .9375rem; }
+.log p + p, .log ul { margin-top: .375rem; }
+.log ul li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .125rem 0; } .log ul span { min-width: 0; overflow-wrap: anywhere; }
+.log .vals { color: var(--ink-2); } .log .vals strong { color: var(--ink); font-weight: 600; } .log .vals small { font-size: .875rem; margin-left: .25rem; }
