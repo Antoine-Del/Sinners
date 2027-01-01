@@ -48,6 +48,8 @@ export function resetLinks(db, ttl = 60 * 60_000) {
       return token;
     },
     user: (token) => db.prepare('SELECT u.id, u.name, u.role, u.super FROM links l JOIN users u ON u.id = l.user_id WHERE l.token = ? AND l.expires_at > ? AND u.active = 1').get(digest(token), Date.now()),
+    // Un mot de passe changé annule le lien en attente.
+    dropUser: (id) => db.prepare('DELETE FROM links WHERE user_id = ?').run(id),
     // Vrai une seule fois : c'est la suppression qui consomme le lien.
     use: (token) => db.prepare('DELETE FROM links WHERE token = ? AND expires_at > ?').run(digest(token), Date.now()).changes === 1,
   };

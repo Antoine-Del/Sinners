@@ -70,6 +70,32 @@ test('trouvé : un seul gagnant, perdu, puis validation, paiement et compteur', 
   await admin('DELETE', `/api/vehicles/${id}`); assert.equal((await top()).deliveries, 1);
 });
 
+test('à payer : remis à trouver, il ne compte plus ; pas de suppression avant paiement', async (t) => {
+  const { admin, login, list } = await boot(t), [lea, tom] = [await login('Lea'), await login('Tom')];
+  const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).body.ids[0];
+  const act = async (c, a) => assert.equal((await c('POST', `/api/vehicles/${id}/${a}`)).status, 200, a);
+  const scores = async () => Object.fromEntries((await admin('GET', '/api/scores')).body.map((u) => [u.name, u.deliveries]));
+  await act(lea, 'found'); await act(admin, 'validate'); assert.deepEqual(await scores(), { Lea: 1, Tom: 0 });
+  assert.equal((await admin('DELETE', `/api/vehicles/${id}`)).status, 409); assert.equal((await list(lea))[0].status, 'validated');
+  await act(admin, 'reopen'); assert.deepEqual(await scores(), { Lea: 0, Tom: 0 });
+  await act(tom, 'found'); await act(admin, 'validate'); assert.deepEqual(await scores(), { Lea: 0, Tom: 1 });
+  await act(admin, 'pay');
+  assert.equal((await admin('DELETE', `/api/vehicles/${id}`)).status, 200); assert.deepEqual(await scores(), { Lea: 0, Tom: 1 });
+});
+
+test('mot de passe changé : le lien en attente est annulé, et le sien demande l’actuel', async (t) => {
+  const { admin, login, client } = await boot(t), [lea, tom] = [await login('Lea'), await login('Tom')];
+  const link = async (c) => (await c('POST', '/api/password-link', { current: 'motdepasse' })).body.token;
+  const reset = async (token) => (await client()('POST', '/api/password-reset', { token })).status;
+  const uid = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
+  const [a, b] = [await link(lea), await link(tom)];
+  assert.equal((await admin('PATCH', `/api/users/${uid}`, { password: 'nouveau-mdp' })).status, 200);
+  assert.deepEqual([await reset(a), await reset(b)], [410, 200]);
+  assert.equal((await tom('POST', '/api/password', { current: 'motdepasse', next: 'nouveau-mdp' })).status, 200);
+  assert.equal(await reset(b), 410);
+  assert.equal((await admin('PATCH', '/api/users/1', { password: 'nouveau-mdp' })).status, 403); await login('Boss');
+});
+
 test('compte Sinners : trouvé passe directement en payé, et peut revenir en arrière', async (t) => {
   const { admin, login, list } = await boot(t);
   await admin('POST', '/api/users', { name: 'SINNERS', role: 'pm', password: 'motdepasse' });
