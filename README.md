@@ -37,7 +37,8 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - « Vue Petite Main » change seulement l'affichage : un véhicule marqué trouvé dans cette vue l'est vraiment.
 - Un compte se supprime une fois désactivé. S'il a des livraisons, elles restent au compteur sous « Nom (supprimé) » et son identifiant redevient libre.
 - Une ligne = un véhicule, trouvé par une seule personne. Pas de réservation : le premier qui appuie sur « Je l'ai trouvé » l'emporte, et « Je l'ai perdu » le remet à trouver tant qu'un admin n'a pas validé.
-- Étapes : à trouver → trouvé → à payer (validé par un admin) → payé. La validation ajoute un véhicule au compteur. Un PM ne voit que ses propres véhicules dans « À payer » et « Payé ».
+- Étapes : à trouver → trouvé → à payer (validé par un admin) → payé. La validation ajoute un véhicule au compteur. Un PM ne voit que ses propres véhicules dans « À payer » et « Payé ». Un véhicule payé disparaît de l'écran des admins ; « Annuler », dans le message affiché juste après, le remet à payer.
+- Compte « Sinners » (celui du groupe, reconnu à son identifiant) : ce qu'il trouve passe directement en payé et compte au compteur, sans validation.
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.
 - Compteur des véhicules trouvés : admins seulement.

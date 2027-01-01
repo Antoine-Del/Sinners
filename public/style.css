@@ -132,21 +132,22 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 @media (max-width: 799px) { .find { flex-basis: 100%; } }
 @media (max-width: 389px) { .tabs { gap: 1rem; font-size: .9375rem; } }
 
-/* Accueil : deux photos de travers, chacune avec sa légende à côté */
+/* Accueil : photos de travers, légende à côté au téléphone et dessous sur grand écran */
 .home { max-width: 58rem; margin: auto; }
 .staff { display: grid; gap: 1.5rem; }
 .staff figure { display: grid; grid-template-columns: 55% minmax(0, 1fr); align-items: center; gap: 1.25rem; }
 .staff button { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-s); overflow: hidden; background: none; transition: transform .35s var(--ease); }
 .staff img { display: block; width: 100%; height: auto; }
 .chercheur button { transform: rotate(-3deg); } .chercheur img { aspect-ratio: 574 / 910; object-fit: cover; object-position: 50% 70%; filter: brightness(1.6); }
-.sieste { margin-top: -3.5rem; } .sieste button { order: 1; transform: rotate(3deg); } .staff .sieste { grid-template-columns: minmax(0, 1fr) 55%; }
+.sieste, .star { margin-top: -3.5rem; } .star button { transform: rotate(-2deg); } .sieste button { order: 1; transform: rotate(3deg); } .staff .sieste { grid-template-columns: minmax(0, 1fr) 55%; }
 .staff button:hover, .staff button:active { transform: none; }
 .staff h2 { font: 700 1.75rem/1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; margin-bottom: .5rem; }
 .staff p { color: var(--ink-2); text-wrap: pretty; }
 .home > .btn { width: 100%; margin-top: 2rem; min-height: 54px; }
 @media (min-width: 800px) {
-  .staff { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: start; }
-  .sieste { margin-top: 6rem; } .staff h2 { font-size: 2.25rem; } .staff p { font-size: 1.125rem; }
+  .staff { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; align-items: start; }
+  .staff figure, .staff .sieste { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; } .sieste button { order: 0; }
+  .sieste { margin-top: 3rem; } .star { margin-top: 0; } .staff h2 { font-size: 2.25rem; } .staff p { font-size: 1.125rem; }
   .home > .btn { width: auto; }
 }
 
@@ -289,6 +290,8 @@ dialog footer .btn { flex: 1 1 auto; padding: 0 1rem; }
 
 #toast { position: fixed; z-index: 20; left: 50%; bottom: calc(var(--bar) + 1rem); transform: translate(-50%, 16px); opacity: 0; max-width: calc(100% - 2rem); width: max-content; background: var(--ink); color: var(--bg); padding: .8rem 1.25rem; border-radius: 999px; font-weight: 600; transition: transform .25s var(--ease), opacity .2s, visibility .25s; visibility: hidden; pointer-events: none; }
 #toast.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
+#toast:has(.btn) { display: flex; align-items: center; gap: 1rem; padding: .35rem .35rem .35rem 1.25rem; }
+#toast.on .btn { pointer-events: auto; background: var(--bg); color: var(--ink); }
 #toast.bad { background: #f7cfc7; color: #45150c; border-radius: var(--r-s); }
 @media (min-width: 800px) { #toast { bottom: 2rem; } }
 

@@ -7,10 +7,16 @@ const STAFF = [
     'Gros 4x4 garé juste derrière lui. Il n’a rien vu.',
   ] },
   { id: 'sieste', w: 810, h: 1080, role: 'Le dormeur', alt: 'Un homme affalé sur une table, entre le ketchup et la moutarde. Un membre du club se tient derrière lui.', lines: [
-    '« Je ferme les yeux deux minutes. » C’était mardi.',
+    '«\u00a0Je ferme les yeux deux minutes.\u00a0» C’était mardi.',
     'Il devait livrer à 14\u00a0h. Son chef vient aux nouvelles.',
     'Il a fini la réunion avant tout le monde.',
     'Ni ketchup ni moutarde. Il est très bien nature.',
+  ] },
+  { id: 'star', w: 343, h: 462, role: 'La star', alt: 'Une membre du club prend la pose sur un parking, un bras par-dessus la tête, entre une moto et une voiture blanche.', lines: [
+    'Il fait 40\u00a0°C. Elle a oublié sa casquette, pas son bras.',
+    'Elle surveille le parking. Une voiture blanche\u00a0? Quelle voiture blanche\u00a0?',
+    'Elle s’est garée du premier coup. Elle attend les applaudissements.',
+    'On lui a demandé de livrer. Elle a demandé son meilleur profil.',
   ] },
 ];
 const KEY = 'accueil-visites';
