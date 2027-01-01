@@ -306,3 +306,23 @@ test('ardoise : admins seulement, texte libre, réglée puis remise en cours', a
   assert.equal((await admin('DELETE', `/api/debts/${id}`)).status, 200);
   for (const [m, p] of [['DELETE', ''], ['PATCH', ''], ['POST', '/settle']]) assert.equal((await admin(m, `/api/debts/${id}${p}`, { who: 'x', owed: 'y' })).status, 404);
 });
+
+test('un PM ne voit que les véhicules à trouver et les siens, jamais l’accueil des admins', async (t) => {
+  const { app, admin, login, client, list } = await boot(t), lea = await login('Lea'), tom = await login('Tom');
+  const [a, b, c] = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }, { model: 't20' }] })).body.ids;
+  await app.photos.idle();
+  await lea('POST', `/api/vehicles/${a}/found`); await tom('POST', `/api/vehicles/${b}/found`);
+  const ids = async (who) => (await list(who)).map((v) => v.id).sort();
+  const check = async () => { assert.deepEqual(await ids(lea), [a, c]); assert.deepEqual(await ids(tom), [b, c]); assert.deepEqual(await ids(admin), [a, b, c]); };
+  await check();
+  for (const s of ['validate', 'pay']) { for (const id of [a, b]) assert.equal((await admin('POST', `/api/vehicles/${id}/${s}`)).status, 200); await check(); }
+  assert.ok(!JSON.stringify(await list(lea)).includes('Tom'));
+  const late = await lea('POST', `/api/vehicles/${b}/found`);
+  assert.equal(late.status, 409); assert.ok(!late.body.error.includes('Tom'));
+  const photo = Object.fromEntries((await list()).map((v) => [v.id, `/photos/${v.front}`]));
+  assert.deepEqual([(await lea('GET', photo[a])).status, (await lea('GET', photo[c])).status, (await lea('GET', photo[b])).status], [200, 200, 404]);
+  for (const f of ['home.js', 'chercheur.webp', 'sieste.webp']) {
+    assert.deepEqual([(await client()('GET', `/api/accueil/${f}`)).status, (await lea('GET', `/api/accueil/${f}`)).status, (await admin('GET', `/api/accueil/${f}`)).status], [401, 403, 200], f);
+    for (const old of [`/${f}`, `/accueil/${f}`, `/private/${f}`]) assert.equal((await lea('GET', old)).status, 404, old);
+  }
+});

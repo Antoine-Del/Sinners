@@ -24,7 +24,7 @@ export function homePage({ h, heading }) {
       const line = h('p', { 'aria-live': 'polite' }, s.lines[at]);
       const next = () => { at = (at + 1) % s.lines.length; line.textContent = s.lines[at]; };
       return h(`figure.${s.id}`,
-        h('button', { type: 'button', 'aria-label': `${s.alt} Changer la légende.`, onclick: next }, h('img', { src: `/accueil/${s.id}.webp`, width: s.w, height: s.h, alt: '' })),
+        h('button', { type: 'button', 'aria-label': `${s.alt} Changer la légende.`, onclick: next }, h('img', { src: `/api/accueil/${s.id}.webp`, width: s.w, height: s.h, alt: '' })),
         h('figcaption', h('h2', s.role), line));
     })), go));
   };
