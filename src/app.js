@@ -74,7 +74,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const SEEN = "(v.status = 'todo' OR v.user_id = ?)";
   const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ${me.role === 'admin' ? '' : `WHERE ${SEEN}`} ORDER BY v.created_at DESC, v.id DESC`, ...(me.role === 'admin' ? [] : [me.id]))
-    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '', also: c?.also || [] }; });
+    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
 
   // ---------- changements de statut ----------
   const move = (id, from, set, args, conflict) => {
