@@ -123,6 +123,8 @@ export function openDb(dir) {
   for (const t of ['vehicles', 'deliveries']) if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'moved_from')) db.exec(`ALTER TABLE ${t} ADD COLUMN moved_from INTEGER`);
   // Compte supprimé qui garde un historique : la ligne reste, invisible dans la liste des comptes.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'deleted')) db.exec('ALTER TABLE users ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+  // Mot de passe généré par le site, à remplacer à la connexion. Les comptes déjà là gardent le leur.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'must_change')) db.exec('ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0');
   // Plus de réservation : ce qui était réservé redevient à trouver.
   db.exec("UPDATE vehicles SET status = 'todo', user_id = NULL WHERE status = 'reserved'");
   return db;
