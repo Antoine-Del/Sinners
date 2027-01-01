@@ -1,6 +1,7 @@
 import * as fx from './fx.js';
 import { stockPages } from './stock.js';
 import { debtPages } from './debts.js';
+import { homePage } from './home.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
@@ -9,7 +10,7 @@ let cards = new Map();
 let asPm = sessionStorage.getItem('vue-pm') === '1';
 const isAdmin = () => me.role === 'admin' && !asPm;
 const isBoss = () => isAdmin() && !!me.super;
-function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
+function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
 
 // ---------- outils ----------
 /** h('div.classe', {attributs}, enfants) : le texte passe toujours par textContent. */
@@ -158,7 +159,13 @@ const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', on
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const allowed = (page) => !ADMIN_PAGES.includes(page) || isAdmin();
-const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
+const photosView = homePage({ h, heading });
+/** L'accueil s'ouvre en touchant le logo : la barre du bas est déjà pleine. */
+function homeView(main) {
+  $toFind = h('a.btn.main', { href: '#vehicules' });
+  countToFind(); photosView(main, $toFind); refresh();
+}
+const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
   const link = location.hash.match(/^#mdp=([\w-]+)$/);
@@ -166,9 +173,9 @@ function render() {
   if (!me) return loginView();
   let page = location.hash.slice(1);
   if (!Object.hasOwn(pages, page) || !allowed(page)) page = '';
-  const links = Object.entries(pages).filter(([k]) => allowed(k));
+  const links = Object.entries(pages).filter(([k]) => k && allowed(k));
   const main = h('main');
-  $app.replaceChildren(h('header.top', h('span.brand', mark()),
+  $app.replaceChildren(h('header.top', h('a.brand', { href: '#', 'aria-label': 'Sinners, accueil', 'aria-current': page ? null : 'page' }, mark()),
     links.length > 1 && h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
     me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
     h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
@@ -199,7 +206,11 @@ function stateText(v) {
   if (!isAdmin()) return v.status === 'paid' ? 'Payé' : 'Validé, paiement à venir';
   return `${v.status === 'paid' ? 'Payé à' : 'À payer à'} ${own ? 'toi' : who}`;
 }
-let $tabs, $grid, $find;
+let $tabs, $grid, $find, $toFind;
+function countToFind() {
+  const n = vehicles?.filter((v) => stage(v) === 'todo').length;
+  $toFind.textContent = n ? `${plural(n, 'véhicule')} à trouver` : 'Voir les véhicules';
+}
 
 function listView(main) {
   cards = new Map();
@@ -217,7 +228,7 @@ async function refresh() {
   try {
     const r = await api('GET', `/api/vehicles?v=${vehicles ? version : ''}`);
     sawBuild(r.build);
-    if (!r.same) { version = r.version; vehicles = r.vehicles; if ($grid?.isConnected) draw(); }
+    if (!r.same) { version = r.version; vehicles = r.vehicles; if ($grid?.isConnected) draw(); if ($toFind?.isConnected) countToFind(); }
     refresh.failed = false;
   } catch (e) {
     if (!refresh.failed && me) toast(e.message, true);
