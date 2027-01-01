@@ -20,7 +20,8 @@ const HEADERS = {
 };
 
 class Fail extends Error { constructor(code, msg) { super(msg); this.code = code; } }
-// Le compte du groupe : ce qu'il trouve n'est ni à valider ni à payer.
+// Le compte du groupe : ce qu'il trouve n'est ni à valider ni à payer, et passe en payé après un délai pour se raviser.
+const SETTLE = 15 * 60_000;
 const isHouse = (u) => u.name.toLowerCase() === 'sinners';
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
@@ -72,14 +73,14 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   }
   // Un PM ne reçoit que les véhicules à trouver et ceux que son compte a trouvés.
   const SEEN = "(v.status = 'todo' OR v.user_id = ?)";
-  const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt
+  const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt, v.settle_at AS settleAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id ${me.role === 'admin' ? '' : `WHERE ${SEEN}`} ORDER BY v.created_at DESC, v.id DESC`, ...(me.role === 'admin' ? [] : [me.id]))
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
 
   // ---------- changements de statut ----------
   const move = (id, from, set, args, conflict) => {
     vehicle(id);
-    const r = run(`UPDATE vehicles SET ${set}, changed_at = ? WHERE id = ? AND ${from.sql}`, ...args, Date.now(), id, ...(from.args || []));
+    const r = run(`UPDATE vehicles SET ${set}, settle_at = NULL, changed_at = ? WHERE id = ? AND ${from.sql}`, ...args, Date.now(), id, ...(from.args || []));
     need(r.changes === 1, conflict, 409);
   };
   const count = (v) => run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', v.id, v.user_id, v.name, Date.now());
@@ -90,22 +91,23 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const actions = {
     found: { do: (id, me) => tx(() => {
       const now = Date.now(), group = house(me);
-      const r = run("UPDATE vehicles SET status = ?, paid_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", group ? 'validated' : 'delivered', group ? now : null, group ?? me.id, now, id);
-      if (r.changes === 1) { if (group) count(vehicle(id)); return; }
+      const r = run("UPDATE vehicles SET status = 'delivered', settle_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", group ? now + SETTLE : null, group ?? me.id, now, id);
+      if (r.changes === 1) return;
       const v = vehicle(id), who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
       throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${me.role === 'admin' ? who : 'quelqu’un'} l’a déjà trouvé.`);
     }) },
     lost: { do: (id, me) => tx(() => {
-      // Le compte du groupe saute la validation : il peut donc aussi revenir sur un véhicule payé.
+      // Personne d'autre ne valide pour le compte du groupe : il peut donc aussi revenir sur un véhicule payé.
       const group = house(me);
       if (group && one('SELECT 1 FROM vehicles WHERE id = ? AND user_id = ? AND paid_at IS NOT NULL', id, group)) {
         move(id, { sql: 'paid_at IS NOT NULL' }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus à ton nom.');
         return uncount(id);
       }
-      move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.');
+      move(id, { sql: "status = 'delivered' AND user_id IN (?, ?)", args: [me.id, group ?? me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.');
     }) },
     refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule a déjà été traité.') },
     validate: { admin: true, do: (id) => tx(() => {
+      need(!vehicle(id).settle_at, 'Ce véhicule passe en payé tout seul.', 409);
       move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Ce véhicule a déjà été traité.');
       count(vehicle(id));
     }) },
@@ -121,6 +123,14 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
       move(id, { sql: "status = 'validated'" }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus validé.');
       if (!paid) uncount(id);
     }) },
+  };
+
+  // L'heure est en base : un redémarrage ne fait rien perdre.
+  const settle = () => {
+    const due = all("SELECT * FROM vehicles WHERE status = 'delivered' AND settle_at <= ?", Date.now());
+    if (!due.length) return;
+    tx(() => due.forEach((v) => { move(v.id, { sql: "status = 'delivered'" }, "status = 'validated', paid_at = ?", [Date.now()], 'Déjà classé.'); count(v); }));
+    bump();
   };
 
   // ---------- routes ----------
@@ -390,6 +400,8 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     });
   });
   photos.resume();
-  const timer = setInterval(photos.resume, 20 * 60_000); timer.unref();
-  return { server, db, photos, close: () => { clearInterval(timer); server.close(); server.closeAllConnections(); } };
+  settle();
+  const timers = [setInterval(photos.resume, 20 * 60_000), setInterval(() => { try { settle(); } catch (e) { console.error('Classement en payé', e); } }, 10_000)];
+  timers.forEach((t) => t.unref());
+  return { server, db, photos, settle, close: () => { timers.forEach(clearInterval); server.close(); server.closeAllConnections(); } };
 }

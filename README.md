@@ -38,7 +38,7 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Un compte se supprime une fois désactivé. S'il a des livraisons, elles restent au compteur sous « Nom (supprimé) » et son identifiant redevient libre.
 - Une ligne = un véhicule, trouvé par une seule personne. Pas de réservation : le premier qui appuie sur « Je l'ai trouvé » l'emporte, et « Je l'ai perdu » le remet à trouver tant qu'un admin n'a pas validé.
 - Étapes : à trouver → trouvé → à payer (validé par un admin) → payé. La validation ajoute un véhicule au compteur. Un PM ne voit que ses propres véhicules dans « À payer » et « Payé ». Un véhicule payé disparaît de l'écran des admins ; « Annuler », dans le message affiché juste après, le remet à payer.
-- Compte « Sinners » (celui du groupe, reconnu à son identifiant) : ce qu'il trouve passe directement en payé et compte au compteur, sans validation. Ce que trouve le super admin est enregistré au nom de ce compte, de la même façon.
+- Compte « Sinners » (celui du groupe, reconnu à son identifiant) : ce qu'il trouve reste 15 minutes dans « Trouvé », avec « Je l'ai perdu », puis passe tout seul en payé et compte au compteur, sans validation. Le serveur vérifie toutes les 10 secondes et au démarrage. Ce que trouve le super admin est enregistré au nom de ce compte, de la même façon.
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Remettre à trouver un véhicule « À payer » retire sa livraison du compteur. Une fois payé, elle reste comptée, même si le véhicule est supprimé.
 - Un véhicule « À payer » ne se supprime pas : il faut d'abord le marquer payé ou le remettre à trouver.

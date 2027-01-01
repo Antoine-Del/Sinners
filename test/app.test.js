@@ -96,28 +96,39 @@ test('mot de passe changé : le lien en attente est annulé, et le sien demande 
   assert.equal((await admin('PATCH', '/api/users/1', { password: 'nouveau-mdp' })).status, 403); await login('Boss');
 });
 
-test('compte Sinners : trouvé passe directement en payé, et peut revenir en arrière', async (t) => {
-  const { admin, login, list } = await boot(t);
+test('compte Sinners : trouvé, puis payé tout seul après 15 minutes, même après un redémarrage', async (t) => {
+  const { app, dir, admin, login, list } = await boot(t);
+  const later = () => app.db.exec('UPDATE vehicles SET settle_at = settle_at - 15 * 60000');
   await admin('POST', '/api/users', { name: 'SINNERS', role: 'pm', password: 'motdepasse' });
   const [us, lea] = [await login('Sinners'), await login('Lea')];
   const [a, b] = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }] })).body.ids;
   const status = async (id) => (await list()).find((v) => v.id === id).status;
   const counted = async () => (await admin('GET', '/api/scores')).body.find((u) => u.name === 'SINNERS').deliveries;
   assert.equal((await us('POST', `/api/vehicles/${a}/found`)).status, 200);
+  app.settle(); assert.deepEqual([await status(a), await counted()], ['delivered', 0]);
+  assert.equal((await admin('POST', `/api/vehicles/${a}/validate`)).status, 409);
+  // Perdu pendant le délai : il ne passe pas en payé ensuite.
+  assert.equal((await us('POST', `/api/vehicles/${a}/lost`)).status, 200);
+  later(); app.settle(); assert.deepEqual([await status(a), await counted()], ['todo', 0]);
+  await us('POST', `/api/vehicles/${a}/found`);
+  later(); app.settle(); app.settle();
   assert.deepEqual([await status(a), await counted()], ['paid', 1]);
-  assert.equal((await us('POST', `/api/vehicles/${a}/found`)).status, 409); assert.equal(await counted(), 1);
+  assert.equal((await us('POST', `/api/vehicles/${a}/found`)).status, 409);
   assert.equal((await lea('POST', `/api/vehicles/${a}/lost`)).status, 409);
   assert.equal((await us('POST', `/api/vehicles/${a}/lost`)).status, 200);
   assert.deepEqual([await status(a), await counted()], ['todo', 0]);
   // Un véhicule payé à un PM ne peut être repris ni par lui, ni par le compte Sinners.
-  await lea('POST', `/api/vehicles/${b}/found`); assert.equal(await status(b), 'delivered');
+  await lea('POST', `/api/vehicles/${b}/found`); later(); app.settle(); assert.equal(await status(b), 'delivered');
   await admin('POST', `/api/vehicles/${b}/validate`); await admin('POST', `/api/vehicles/${b}/pay`);
   for (const c of [lea, us]) assert.equal((await c('POST', `/api/vehicles/${b}/lost`)).status, 409);
   assert.equal(await status(b), 'paid');
+  await us('POST', `/api/vehicles/${a}/found`); later();
+  (await createApp({ dir, secure: false, photos: { source: async () => null, live: async () => ({ front: null, rear: null }) } })).close();
+  assert.deepEqual([await status(a), await counted()], ['paid', 1]);
 });
 
-test('super admin : ses trouvailles vont au compte Sinners, en payé, mais pas celles des autres admins', async (t) => {
-  const { admin, login, list } = await boot(t);
+test('super admin : ses trouvailles vont au compte Sinners, mais pas celles des autres admins', async (t) => {
+  const { app, admin, login, list } = await boot(t);
   for (const [name, role] of [['Sinners', 'pm'], ['Max', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });
   const [us, max] = [await login('Sinners'), await login('Max')];
   const id = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).body.ids[0];
@@ -126,6 +137,8 @@ test('super admin : ses trouvailles vont au compte Sinners, en payé, mais pas c
   assert.equal((await admin('GET', '/api/me')).body.house, (await us('GET', '/api/me')).body.id);
   assert.equal((await max('GET', '/api/me')).body.house, null);
   await admin('POST', `/api/vehicles/${id}/found`);
+  assert.deepEqual(await now(), ['delivered', 'Sinners']);
+  app.db.exec('UPDATE vehicles SET settle_at = 1'); app.settle();
   assert.deepEqual(await now(), ['paid', 'Sinners']);
   assert.equal((await scores()).Sinners, 1); assert.equal((await scores()).Boss, undefined);
   assert.equal((await max('POST', `/api/vehicles/${id}/lost`)).status, 409);
