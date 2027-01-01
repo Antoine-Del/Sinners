@@ -325,6 +325,27 @@ test('stock : admins seulement, réglages au super admin, mouvements complets ou
   assert.deepEqual((await get()).places[0].stock, {});
 });
 
+test('stock : item simple, puis étapes ajoutées ou retirées sans rien perdre', async (t) => {
+  const { admin } = await boot(t), get = async () => (await admin('GET', '/api/stock')).body;
+  const id = (await admin('POST', '/api/stock/items', { name: 'Jerrican', units: [{ name: '', price: 30 }] })).body.id;
+  const place = (await admin('POST', '/api/stock/places', { name: 'Garage' })).body.id, [u] = (await get()).items[0].units;
+  const move = (lines) => admin('POST', `/api/stock/places/${place}/move`, { lines }), save = (units) => admin('PATCH', `/api/stock/items/${id}`, { name: 'Jerrican', units });
+  assert.deepEqual([u.name, u.price], ['', 30]);
+  await move([{ unit: u.id, op: 'set', n: 8 }, { unit: u.id, reserve: true, op: 'set', n: 2 }]);
+  assert.equal((await move([{ unit: u.id, op: 'add', n: -9 }])).body.error, 'Jerrican : il n’y en a que 8.');
+  // Une étape sans nom n'existe que seule, et la quantité ne peut pas disparaître avec elle.
+  assert.equal((await save([{ id: u.id, name: '' }, { name: 'Pleins' }])).status, 400);
+  assert.equal((await save([{ name: 'Pleins' }])).status, 409);
+  assert.equal((await save([{ id: u.id, name: 'Vides', price: 30 }, { name: 'Pleins' }])).status, 200);
+  const same = async () => { const p = (await get()).places[0]; assert.deepEqual([p.stock, p.reserve], [{ [u.id]: 8 }, { [u.id]: 2 }]); };
+  await same();
+  assert.equal((await save([{ id: u.id, name: '', price: null }])).status, 200);
+  await same();
+  await admin('DELETE', `/api/stock/items/${id}`);
+  const labels = JSON.stringify((await admin('GET', '/api/history')).body);
+  for (const l of ['"Jerrican"', '"Jerrican (réserve)"', '"Garage"', '"Garage (réserve)"']) assert.ok(labels.includes(l), l);
+});
+
 test('stock de départ : lu une seule fois, ignoré s’il est illisible', async (t) => {
   const stockSeed = Buffer.from(JSON.stringify({ items: [{ name: 'Bois', units: ['Bûches', 'Planches'] }], places: [{ name: 'Garage', cash: 5, max: 9, stock: { Bois: [1, 2] }, reserve: { Bois: [0, 3] } }] })).toString('base64');
   const icons = (o) => Buffer.from(JSON.stringify(o)).toString('base64');

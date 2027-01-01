@@ -12,15 +12,17 @@ export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }
   const itemName = (v, id = 0) => { const n = text(v, 'Le nom', 40); free('stock_items', n, id, 'Cet item existe déjà.'); return n; };
   const placeName = (v, id = 0) => { const n = text(v, 'Le nom', 40); free('stock_places', n, id, 'Cet appartement existe déjà.'); return n; };
 
-  /** Crée, renomme et retire les étapes d'un item, dans l'ordre reçu. */
+  /** Crée, renomme et retire les étapes d'un item, dans l'ordre reçu. Un item simple a une seule étape, sans nom :
+   * la nommer plus tard garde son identifiant, donc ses quantités. */
   function saveUnits(item, units) {
-    need(Array.isArray(units) && units.length >= 1 && units.length <= 10, 'Il faut entre 1 et 10 étapes.');
-    const clean = units.map((u) => ({ id: u?.id, name: text(u?.name, 'Le nom de l’étape', 30), price: maybe(u?.price, 'Le prix') }));
+    need(Array.isArray(units) && units.length >= 1 && units.length <= 10, 'Un item a 10 étapes au maximum.');
+    const simple = units.length === 1 && units[0]?.name === '';
+    const clean = units.map((u) => ({ id: u?.id, name: simple ? '' : text(u?.name, 'Le nom de l’étape', 30), price: maybe(u?.price, 'Le prix') }));
     need(new Set(clean.map((u) => u.name.toLowerCase())).size === clean.length, 'Deux étapes portent le même nom.');
     const old = all('SELECT id, name FROM stock_units WHERE item_id = ?', item), kept = clean.filter((u) => u.id !== undefined).map((u) => u.id);
     need(new Set(kept).size === kept.length && kept.every((id) => old.some((o) => o.id === id)), 'Cette étape n’existe plus.', 409);
     for (const o of old.filter((x) => !kept.includes(x.id))) {
-      need(!one('SELECT 1 FROM stock_lines WHERE unit_id = ? AND qty > 0', o.id), `Il reste du stock en « ${o.name} ». Mets-le à zéro avant de retirer cette étape.`, 409);
+      need(!one('SELECT 1 FROM stock_lines WHERE unit_id = ? AND qty > 0', o.id), o.name ? `Il reste du stock en « ${o.name} ». Mets-le à zéro avant de retirer cette étape.` : 'Il reste du stock de cet item. Garde la première étape, ou mets-le à zéro avant.', 409);
       run('DELETE FROM stock_units WHERE id = ?', o.id);
     }
     clean.forEach((u, pos) => (u.id === undefined
@@ -32,6 +34,7 @@ export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }
   const addPlace = (b) => Number(run('INSERT INTO stock_places (name, cash_max) VALUES (?,?)', placeName(b.name), maybe(b.max, 'Le plafond')).lastInsertRowid);
   const setLine = (p, unit, reserve, qty) => run('INSERT INTO stock_lines (place_id, unit_id, reserve, qty) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty', p, unit, reserve, qty);
 
+  const named = (main, unit) => (unit ? `${main}, ${unit}` : main);
   const apart = (reserve) => (reserve ? ' (réserve)' : '');
   /** Ajouter (n peut être négatif) ou fixer une valeur, jamais sous zéro. */
   function next(now, change, label, max) {
@@ -66,7 +69,7 @@ export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }
       const i = one('SELECT name FROM stock_items WHERE id = ?', +id); need(i, 'Cet item n’existe plus.', 404);
       const lost = all('SELECT p.name AS place, u.name AS unit, l.reserve, l.qty FROM stock_lines l JOIN stock_units u ON u.id = l.unit_id JOIN stock_places p ON p.id = l.place_id WHERE u.item_id = ? AND l.qty > 0 ORDER BY p.name COLLATE NOCASE, u.pos, l.reserve', +id);
       run('DELETE FROM stock_items WHERE id = ?', +id);
-      log(me, 'stock', 'delete-item', i.name, { changes: lost.map((l) => ({ label: `${l.place}, ${l.unit}${apart(l.reserve)}`, from: l.qty, to: 0 })) });
+      log(me, 'stock', 'delete-item', i.name, { changes: lost.map((l) => ({ label: `${named(l.place, l.unit)}${apart(l.reserve)}`, from: l.qty, to: 0 })) });
     });
     return {};
   });
@@ -81,7 +84,7 @@ export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }
       const p = place(+id);
       const lost = all('SELECT i.name AS item, u.name AS unit, l.reserve, l.qty FROM stock_lines l JOIN stock_units u ON u.id = l.unit_id JOIN stock_items i ON i.id = u.item_id WHERE l.place_id = ? AND l.qty > 0 ORDER BY i.id, u.pos, l.reserve', p.id);
       run('DELETE FROM stock_places WHERE id = ?', p.id);
-      log(me, 'stock', 'delete-place', p.name, { changes: [...(p.cash ? [{ label: 'Argent', from: p.cash, to: 0, cash: true }] : []), ...lost.map((l) => ({ label: `${l.item}, ${l.unit}${apart(l.reserve)}`, from: l.qty, to: 0 }))] });
+      log(me, 'stock', 'delete-place', p.name, { changes: [...(p.cash ? [{ label: 'Argent', from: p.cash, to: 0, cash: true }] : []), ...lost.map((l) => ({ label: `${named(l.item, l.unit)}${apart(l.reserve)}`, from: l.qty, to: 0 }))] });
     });
     return {};
   });
@@ -100,9 +103,9 @@ export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }
         const u = Number.isInteger(l?.unit) && one('SELECT u.id, u.name, i.name AS item FROM stock_units u JOIN stock_items i ON i.id = u.item_id WHERE u.id = ?', l.unit);
         need(u, 'Cette étape n’existe plus.', 404);
         const r = l.reserve ? 1 : 0, now = one('SELECT qty FROM stock_lines WHERE place_id = ? AND unit_id = ? AND reserve = ?', p.id, u.id, r)?.qty ?? 0;
-        const to = next(now, l, `${u.item}, ${u.name}`, MAX_QTY);
+        const to = next(now, l, named(u.item, u.name), MAX_QTY);
         setLine(p.id, u.id, r, to);
-        changes.push({ label: `${u.item}, ${u.name}${apart(r)}`, from: now, to });
+        changes.push({ label: `${named(u.item, u.name)}${apart(r)}`, from: now, to });
       }
       logChanges(me, 'stock', 'move', p.name, changes);
     });
