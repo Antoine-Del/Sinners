@@ -311,10 +311,10 @@ function draw() {
   if (!typing) fresh.forEach(fx.arrive);
 }
 function empty(q) {
-  const [t, p] = tab === 'todo' && shut() ? ['La liste est fermée', 'Personne n’est là pour le moment. Reviens plus tard.'] : q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
+  const [t, p] = tab === 'todo' && shut() ? ['La liste est fermée'] : q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
       : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: isAdmin() ? ['Rien de trouvé', 'Les véhicules trouvés arrivent ici.'] : ['Rien en attente', 'Ce que tu trouves reste ici 15 minutes, puis passe en payé.'], topay: ['Rien à payer', 'Les véhicules reçus arrivent ici.'], paid: ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
-  return h('div.empty', skull(), h('h2', t), h('p', p));
+  return h('div.empty', skull(), h('h2', t), p && h('p', p));
 }
 
 const DONE = { found: 'Trouvé. En attente de réception.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Reçu, à payer.', unvalidate: 'Réception annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
