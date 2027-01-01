@@ -169,6 +169,39 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .state { display: flex; align-items: center; gap: .5rem; font-weight: 500; margin-top: .75rem; overflow-wrap: anywhere; }
 .state svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .v > .btn { width: 100%; margin-top: 1rem; }
+.accepts { margin-bottom: 1rem; }
+/* Tablette : autant de colonnes que la largeur en permet, sans tasser. */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 2rem 1.25rem; }
+  .head h3 { font-size: 1.375rem; } .info { margin-top: 0; } .v > .btn { margin-top: auto; } .v > :nth-last-child(2) { margin-bottom: 1rem; }
+}
+/* Ordinateur : 5 véhicules par ligne et 3 lignes à l'écran. La hauteur de l'écran donne celle des photos, qui donne la largeur de la page. */
+@media (min-width: 1200px) {
+  :root { --shot: max(6rem, (100dvh - 27.5rem) / 3); }
+  body:has(main.list) .top, main.list { max-width: max(1240px, min(100%, var(--shot) * 80 / 9 + 7.5rem)); }
+  body:has(main.list) .top { padding-top: .5rem; }
+  main.list { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 2rem; padding-top: .5rem; padding-bottom: 1rem; }
+  .list .title { display: contents; } .list h1 { font-size: 2.5rem; } .list .title .btn { order: 1; }
+  .list .tools { flex: 1; flex-wrap: nowrap; margin: 0; min-width: 0; } .list .grid { order: 2; flex: 0 0 100%; }
+  .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.25rem; }
+  .v { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 2.25rem 1.375rem 1.375rem; column-gap: .75rem; align-content: start; container-type: inline-size; }
+  .shot, .head { grid-column: 1 / -1; } .shot { height: min(var(--shot), 56.25cqw); aspect-ratio: auto; }
+  .shot, .shot .full:focus-visible { border-radius: 16px; }
+  .head { margin: 0; min-height: 0; gap: .625rem; } .head h3 { font-size: 1.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head .btn.icon { width: 36px; min-height: 36px; margin-right: -.5rem; } .sides { gap: .625rem; } .sides button { min-height: 36px; }
+  .v > p { grid-column: 1; margin: 0; font-size: .875rem; line-height: 1.375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .v > .state { display: block; } .state svg { width: 14px; height: 14px; margin-right: .375rem; vertical-align: -2px; }
+  .v > .btn { grid-area: 3 / 2 / 5 / 3; align-self: center; width: auto; min-height: 40px; margin: 0; padding: 0 1rem; font-size: .9375rem; }
+  .skeleton { height: calc(var(--shot) + 5rem); }
+}
+/* Écran moins large ou moins haut : le nom et la marque prennent toute la ligne. Les deux vues restent à un clic, sur la photo. */
+@media (min-width: 1200px) and (max-width: 1579px), (min-width: 1200px) and (max-height: 919px) {
+  :root { --shot: max(5.5rem, (100dvh - 28.75rem) / 3); } .grid { row-gap: .875rem; }
+  .v { grid-template-rows: auto 2.125rem 1.25rem 2.75rem; }
+  .sides { display: none; } .v > .info:not(.also) { grid-column: 1 / -1; line-height: 1.25rem; }
+  .v > .also, .v > .state { align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: .8125rem; line-height: 1.125rem; }
+  .v > .btn { grid-row: 4; padding: 0 .875rem; }
+}
 .none { display: grid; place-content: center; justify-items: center; gap: .5rem; height: 100%; background: var(--panel); color: var(--ink-2); font-size: .875rem; }
 .none svg.i { width: 104px; height: 52px; stroke-width: 1.2; color: var(--ink-3); }
 .empty { padding: 4rem 1rem; text-align: center; color: var(--ink-2); grid-column: 1 / -1; }

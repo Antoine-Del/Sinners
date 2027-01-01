@@ -372,3 +372,12 @@ test('un PM ne voit que les véhicules à trouver et les siens, jamais l’accue
     for (const old of [`/${f}`, `/accueil/${f}`, `/private/${f}`]) assert.equal((await lea('GET', old)).status, 404, old);
   }
 });
+
+test('adresse principale : la page ouverte depuis une autre adresse y est renvoyée, pas le reste', async (t) => {
+  const { base } = await boot(t, {}, { mainHost: 'nouveau.test' });
+  const get = (path, headers) => new Promise((ok, ko) => http.get(base + path, { headers }, (r) => { r.resume(); ok([r.statusCode, r.headers.location]); }).on('error', ko));
+  assert.deepEqual(await get('/?a=1', { host: 'ancien.test' }), [302, 'https://nouveau.test/?a=1']);
+  assert.deepEqual(await get('/', { host: 'nouveau.test' }), [200, undefined]);
+  assert.deepEqual(await get('/', { host: 'ancien.test', 'sec-fetch-dest': 'empty' }), [200, undefined]);
+  for (const p of ['/healthz', '/app.js']) assert.equal((await get(p, { host: 'ancien.test' }))[0], 200);
+});
