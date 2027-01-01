@@ -33,7 +33,12 @@ async function boot(t, opts = {}, more = {}) {
   };
   const login = async (name, password = 'motdepasse') => { const c = client(); assert.equal((await c('POST', '/api/login', { name, password })).status, 200); return c; };
   const admin = await login('Boss');
-  for (const n of ['Lea', 'Tom']) assert.equal((await admin('POST', '/api/users', { name: n, role: 'pm', password: 'motdepasse' })).status, 200);
+  // Un PM reçoit un mot de passe généré, puis choisit le sien.
+  const pm = async (by, name) => {
+    const made = await by('POST', '/api/users', { name, role: 'pm' }); assert.equal(made.status, 200);
+    assert.equal((await (await login(name, made.body.password))('POST', '/api/first-password', { next: 'motdepasse' })).status, 200);
+  };
+  for (const n of ['Lea', 'Tom']) await pm(admin, n);
   const list = async (c = admin) => (await c('GET', '/api/vehicles')).body.vehicles;
   return { app, dir, base, client, login, admin, list, fetched };
 }
@@ -89,7 +94,7 @@ test('mot de passe changé : le lien en attente est annulé, et le sien demande 
   const reset = async (token) => (await client()('POST', '/api/password-reset', { token })).status;
   const uid = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Lea').id;
   const [a, b] = [await link(lea), await link(tom)];
-  assert.equal((await admin('PATCH', `/api/users/${uid}`, { password: 'nouveau-mdp' })).status, 200);
+  assert.equal((await admin('PATCH', `/api/users/${uid}`, { reset: true })).status, 200);
   assert.deepEqual([await reset(a), await reset(b)], [410, 200]);
   assert.equal((await tom('POST', '/api/password', { current: 'motdepasse', next: 'nouveau-mdp' })).status, 200);
   assert.equal(await reset(b), 410);
@@ -201,7 +206,7 @@ test('comptes : désactivation, mots de passe et essais limités', async (t) => 
   assert.equal((await lea('GET', '/api/me')).status, 401);
   assert.equal((await list())[0].status, 'delivered');
   assert.equal((await admin('PATCH', '/api/users/1', { role: 'pm' })).status, 400);
-  assert.equal((await admin('POST', '/api/users', { name: 'TOM', role: 'pm', password: 'motdepasse' })).status, 409);
+  assert.equal((await admin('POST', '/api/users', { name: 'TOM', role: 'pm' })).status, 409);
   const tom = await login('Tom');
   assert.equal((await tom('POST', '/api/password', { current: 'faux', next: 'nouveau-mdp' })).status, 403);
   assert.equal((await tom('POST', '/api/password', { current: 'motdepasse', next: 'nouveau-mdp' })).status, 200);
@@ -233,7 +238,7 @@ test('comptes : suppression après désactivation, historique gardé', async (t)
   const top = (await admin('GET', '/api/scores')).body[0];
   assert.deepEqual([top.name, top.deliveries], ['Lea (supprimé)', 1]);
   assert.equal((await client()('POST', '/api/login', { name: 'Lea (supprimé)', password: '' })).status, 401);
-  assert.equal((await admin('POST', '/api/users', { name: 'Lea', role: 'pm', password: 'motdepasse' })).status, 200);
+  assert.equal((await admin('POST', '/api/users', { name: 'Lea', role: 'pm' })).status, 200);
 });
 
 test('lien de mot de passe : usage unique, sans toucher aux autres comptes', async (t) => {
@@ -261,9 +266,9 @@ test('super admin : seul à gérer les admins, et protégé', async (t) => {
   assert.equal((await admin('POST', '/api/users', { name: 'Ana', role: 'admin', password: 'motdepasse' })).status, 200);
   const id = async (n) => (await admin('GET', '/api/users')).body.find((u) => u.name === n).id;
   const ana = await login('Ana'), [boss, lea, tom] = [await id('Boss'), await id('Lea'), await id('Tom')];
-  assert.equal((await ana('POST', '/api/users', { name: 'Zoe', role: 'pm', password: 'motdepasse' })).status, 200);
+  assert.equal((await ana('POST', '/api/users', { name: 'Zoe', role: 'pm' })).status, 200);
   assert.equal((await ana('POST', '/api/users', { name: 'Max', role: 'admin', password: 'motdepasse' })).status, 403);
-  assert.equal((await ana('PATCH', `/api/users/${lea}`, { password: 'nouveau-mdp' })).status, 200);
+  assert.equal((await ana('PATCH', `/api/users/${lea}`, { reset: true })).status, 200);
   assert.equal((await ana('PATCH', `/api/users/${lea}`, { role: 'admin' })).status, 403);
   for (const b of [{ password: 'pirate-123' }, { active: false }, { role: 'pm' }]) assert.equal((await ana('PATCH', `/api/users/${boss}`, b)).status, 403);
   assert.equal((await admin('PATCH', `/api/users/${tom}`, { role: 'admin' })).status, 200);
@@ -440,12 +445,12 @@ test('adresse principale : la page ouverte depuis une autre adresse y est renvoy
 test('compte Sinners : crée des comptes PM, et rien d’autre sur les comptes', async (t) => {
   const { admin, login } = await boot(t), lea = await login('Lea');
   await admin('POST', '/api/users', { name: 'Sinners', role: 'pm', password: 'motdepasse' });
-  const us = await login('Sinners'), make = async (c, name, role) => (await c('POST', '/api/users', { name, role, password: 'motdepasse' })).status;
-  assert.equal(await make(us, 'Nina', 'pm'), 200);
+  const us = await login('Sinners'), make = async (c, name, role) => (await c('POST', '/api/users', { name, role, ...(role === 'admin' ? { password: 'motdepasse' } : {}) })).status;
+  const made = await us('POST', '/api/users', { name: 'Nina', role: 'pm' }); assert.equal(made.status, 200);
   const nina = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Nina');
-  assert.deepEqual([nina.role, nina.super], ['pm', 0]); await login('Nina');
+  assert.deepEqual([nina.role, nina.super], ['pm', 0]); await login('Nina', made.body.password);
   assert.deepEqual([await make(us, 'Chef', 'admin'), await make(us, 'Nina', 'pm'), await make(lea, 'Zoe', 'pm')], [403, 409, 403]);
-  for (const [m, p, b] of [['GET', '/api/users'], ['PATCH', `/api/users/${nina.id}`, { password: 'nouveau-mdp' }], ['PATCH', `/api/users/${nina.id}`, { active: false }], ['DELETE', `/api/users/${nina.id}`]]) assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
+  for (const [m, p, b] of [['GET', '/api/users'], ['PATCH', `/api/users/${nina.id}`, { reset: true }], ['PATCH', `/api/users/${nina.id}`, { active: false }], ['DELETE', `/api/users/${nina.id}`]]) assert.equal((await us(m, p, b)).status, 403, `${m} ${p}`);
 });
 
 test('compte Sinners admin : ni compteur, ni comptes, ni réglages, le reste comme un admin', async (t) => {
@@ -459,7 +464,7 @@ test('compte Sinners admin : ni compteur, ni comptes, ni réglages, le reste com
   }
   for (const p of ['/api/stock', '/api/debts', '/api/vehicles', '/api/accueil/home.js', '/api/catalog?q=a']) assert.equal((await us('GET', p)).status, 200, p);
   assert.equal((await us('POST', '/api/vehicles', { items: [{ model: 'adder' }] })).status, 200);
-  assert.deepEqual([(await us('POST', '/api/users', { name: 'Nina', role: 'pm', password: 'motdepasse' })).status, (await us('POST', '/api/users', { name: 'Chef', role: 'admin', password: 'motdepasse' })).status], [200, 403]);
+  assert.deepEqual([(await us('POST', '/api/users', { name: 'Nina', role: 'pm' })).status, (await us('POST', '/api/users', { name: 'Chef', role: 'admin', password: 'motdepasse' })).status], [200, 403]);
   // Seul le super admin touche au compte Sinners quand il est admin.
   const id = (await admin('GET', '/api/users')).body.find((u) => u.name === 'Sinners').id;
   for (const b of [{ password: 'nouveau-mdp' }, { active: false }, { role: 'pm' }]) assert.equal((await max('PATCH', `/api/users/${id}`, b)).status, 403);
@@ -570,4 +575,41 @@ test('versions : photos des modèles acceptés, téléchargées une seule fois',
   assert.equal(fetched.length, before);
   await admin('POST', `/api/vehicles/${ids[0]}/found`);
   assert.deepEqual((await list()).find((v) => v.name === 'Zion').versions, []);
+});
+
+test('mot de passe généré : le PM choisit le sien avant tout le reste, pas les admins ni Sinners', async (t) => {
+  const { app, dir, admin, login, client } = await boot(t);
+  assert.equal((await admin('POST', '/api/users', { name: 'Zoe', role: 'pm', password: 'motdepasse' })).status, 400);
+  const made = (await admin('POST', '/api/users', { name: 'Zoe', role: 'pm' })).body.password;
+  assert.match(made, /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/);
+  const zoe = await login('Zoe', made), other = await login('Zoe', made);
+  assert.equal((await zoe('GET', '/api/me')).body.mustChange, true);
+  for (const [m, p] of [['GET', '/api/vehicles'], ['POST', '/api/vehicles/1/found'], ['POST', '/api/password'], ['POST', '/api/password-link'], ['GET', `/photos/${'a'.repeat(32)}.png`]]) assert.equal((await zoe(m, p)).status, 403, p);
+  const choose = (c, next) => c('POST', '/api/first-password', { next });
+  for (const bad of ['court', made]) assert.equal((await choose(zoe, bad)).status, 400);
+  const ok = await choose(zoe, 'mon-vrai-mdp');
+  assert.deepEqual([ok.status, ok.body.mustChange], [200, false]);
+  assert.equal((await zoe('GET', '/api/vehicles')).status, 200);
+  assert.equal((await choose(zoe, 'encore-un-autre')).status, 409);
+  // L'autre session ouverte avec le mot de passe provisoire est coupée, et il ne marche plus.
+  assert.equal((await other('GET', '/api/me')).status, 401);
+  assert.equal((await client()('POST', '/api/login', { name: 'Zoe', password: made })).status, 401);
+  // Réinitialisé par un admin : même passage obligé, qu'une désactivation n'efface pas.
+  const id = (await zoe('GET', '/api/me')).body.id;
+  assert.equal((await admin('PATCH', `/api/users/${id}`, { password: 'nouveau-mdp' })).status, 400);
+  const again = (await admin('PATCH', `/api/users/${id}`, { reset: true })).body.password;
+  assert.equal((await zoe('GET', '/api/me')).status, 401);
+  for (const active of [false, true]) await admin('PATCH', `/api/users/${id}`, { active });
+  assert.equal((await (await login('Zoe', again))('GET', '/api/vehicles')).status, 403);
+  // Mot de passe choisi à la main, sans rien imposer.
+  for (const [name, role] of [['Sinners', 'pm'], ['Max', 'admin']]) {
+    assert.equal((await admin('POST', '/api/users', { name, role })).status, 400);
+    assert.deepEqual((await admin('POST', '/api/users', { name, role, password: 'motdepasse' })).body, {});
+    const c = await login(name), u = (await c('GET', '/api/me')).body;
+    assert.deepEqual([u.mustChange, (await c('GET', '/api/vehicles')).status], [false, 200]);
+    assert.equal((await admin('PATCH', `/api/users/${u.id}`, { reset: true })).status, 400);
+  }
+  // Une base d'avant : les PM déjà là gardent leur mot de passe.
+  app.db.exec('ALTER TABLE users DROP COLUMN must_change');
+  const db = openDb(dir); assert.equal(db.prepare('SELECT SUM(must_change) AS n FROM users').get().n, 0); db.close();
 });

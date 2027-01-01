@@ -44,6 +44,7 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Remettre à trouver un véhicule « À payer » retire sa livraison du compteur. Une fois payé, elle reste comptée, même si le véhicule est supprimé.
 - Un véhicule « À payer » ne se supprime pas : il faut d'abord le marquer payé ou le remettre à trouver.
+- Mot de passe d'un PM : généré par le site à la création du compte, ou depuis « Modifier », et affiché une seule fois. Tant que le PM ne l'a pas remplacé par le sien, le serveur lui refuse tout le reste. Les comptes admin et « Sinners » gardent un mot de passe choisi à la main, sans changement imposé.
 - Changer un mot de passe annule le lien de réinitialisation en attente. Un admin change le sien depuis « Mon compte », avec l'actuel.
 - Compteur des véhicules trouvés : admins seulement.
 - Stock (les admins voient et modifient les quantités, les PM n'y ont pas accès) : des appartements, avec leur argent et leur plafond, et des items découpés en étapes. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Items, étapes, prix de vente et appartements se gèrent dans Réglages, par le super admin seulement (vérifié par le serveur).

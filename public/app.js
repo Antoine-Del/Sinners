@@ -73,7 +73,7 @@ const button = (label, cls, onclick, props = {}) => h(`button.btn${cls ? `.${cls
 const closeDialogs = () => document.querySelectorAll('dialog').forEach((d) => d.close());
 function dialog(title, cls = '') {
   const id = `d${Math.random().toString(36).slice(2)}`;
-  const d = h(`dialog${cls}`, { 'aria-labelledby': id, onclick: (e) => { if (e.target === d && d.dataset.down) d.close(); }, onpointerdown: (e) => {
+  const d = h(`dialog${cls}`, { 'aria-labelledby': id, onclick: (e) => { if (e.target === d && d.dataset.down && !d.dataset.keep) d.close(); }, onpointerdown: (e) => {
     const r = d.getBoundingClientRect();
     d.dataset.down = e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ? '1' : '';
   }, onclose: () => { document.body.append($toast); d.remove(); } });
@@ -102,6 +102,23 @@ function loginView() {
   fx.assemble(form);
 }
 
+/** Identifiant rappelé, nouveau mot de passe, et le bouton qui l'enregistre. */
+function chooseFields(form, name, save) {
+  const user = h('input', { type: 'text', value: name, autocomplete: 'username', readOnly: true, tabIndex: -1 });
+  const pw = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
+  const see = h('button.btn.quiet', { type: 'button', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; see.textContent = pw.type === 'password' ? 'Afficher le mot de passe' : 'Masquer le mot de passe'; } }, 'Afficher le mot de passe');
+  const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer et entrer');
+  form.append(field('Identifiant', user), field('Nouveau mot de passe', pw, '8 caractères minimum.'), err, go, see);
+  form.onsubmit = (e) => { e.preventDefault(); busy(go, async () => { await save(pw.value); toast('Mot de passe enregistré.'); }, err); };
+}
+/** Mot de passe généré par le site : rien d'autre n'est accessible avant d'avoir choisi le sien. */
+function firstPasswordView() {
+  const form = h('form', h('h1.brand', fullLogo()), h('p.muted.intro', 'Choisis ton mot de passe pour continuer.'));
+  chooseFields(form, me.name, async (pw) => { me = await api('POST', '/api/first-password', { next: pw }); vehicles = null; render(); });
+  document.title = 'Sinners';
+  $app.replaceChildren(h('main.login', form)); fx.assemble(form);
+}
+
 /** Page ouverte par un lien à usage unique : on choisit son nouveau mot de passe et on entre. */
 async function resetView(token) {
   const post = (body) => api('POST', '/api/password-reset', { token, ...body });
@@ -110,13 +127,8 @@ async function resetView(token) {
   const home = () => { history.replaceState(null, '', '/'); render(); };
   try {
     const { name } = await post({});
-    const user = h('input', { type: 'text', value: name, autocomplete: 'username', readOnly: true, tabIndex: -1 });
-    const pw = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
-    const see = h('button.btn.quiet', { type: 'button', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; see.textContent = pw.type === 'password' ? 'Afficher le mot de passe' : 'Masquer le mot de passe'; } }, 'Afficher le mot de passe');
-    const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer et entrer');
     intro.remove();
-    form.append(field('Identifiant', user), field('Nouveau mot de passe', pw, '8 caractères minimum.'), err, go, see);
-    form.onsubmit = (e) => { e.preventDefault(); busy(go, async () => { me = await post({ password: pw.value }); vehicles = null; toast('Mot de passe enregistré.'); home(); }, err); };
+    chooseFields(form, name, async (pw) => { me = await post({ password: pw }); vehicles = null; home(); });
   } catch (e) { intro.textContent = e.message; form.append(button('Aller à la connexion', 'main', home)); }
 }
 
@@ -186,6 +198,7 @@ function render() {
   const link = location.hash.match(/^#mdp=([\w-]+)$/);
   if (link) return resetView(link[1]);
   if (!me) return loginView();
+  if (me.mustChange) return firstPasswordView();
   // Un onglet resté en « Vue Petite Main » n'aurait plus de bouton pour en sortir.
   if (asPm && isGroup()) { asPm = false; sessionStorage.removeItem('vue-pm'); }
   let page = location.hash.slice(1);
@@ -574,21 +587,49 @@ function newUserDialog(done) {
   const name = h('input', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true, maxLength: 30 });
   const pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8, required: true });
   const role = roles('pm'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Créer le compte');
-  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/users', { name: name.value, password: pw.value, role: role.value }); d.close(); toast(`Compte ${name.value.trim()} créé.`); await done?.(); }, err); } },
-    field('Identifiant', name), field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), err, h('footer', go)));
+  // Un admin et le compte Sinners gardent un mot de passe choisi à la main.
+  const byHand = () => role.value === 'admin' || name.value.trim().toLowerCase() === 'sinners';
+  const pwField = field('Mot de passe', pw, '8 caractères minimum. À transmettre à la personne.'), auto = h('p.muted', 'Le site génère le mot de passe. Le PM choisira le sien à sa première connexion.');
+  const sync = () => { const hand = byHand(); pwField.hidden = !hand; auto.hidden = hand; pw.required = hand; pw.disabled = !hand; };
+  name.addEventListener('input', sync); role.addEventListener('change', sync); sync();
+  d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+    const r = await api('POST', '/api/users', { name: name.value, role: role.value, ...(byHand() ? { password: pw.value } : {}) });
+    d.close();
+    if (r.password) generatedDialog(name.value.trim(), r.password); else toast(`Compte ${name.value.trim()} créé.`);
+    await done?.();
+  }, err); } },
+    field('Identifiant', name), !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), pwField, auto, err, h('footer', go)));
   name.focus();
+}
+/** Le mot de passe n'est lisible qu'ici : un toucher à côté ne ferme pas la fenêtre. */
+function generatedDialog(name, password) {
+  const d = dialog(name); d.dataset.keep = '1';
+  const code = h('output.code', password);
+  const copy = button('Copier l’identifiant et le mot de passe', 'main', async () => {
+    try { await navigator.clipboard.writeText(`Identifiant : ${name}\nMot de passe : ${password}`); toast('Copié.'); }
+    catch { getSelection().selectAllChildren(code); toast('Copie impossible. Sélectionne le mot de passe à la main.', true); }
+  });
+  d.append(h('p.muted', 'Mot de passe à transmettre'), code, h('p.hint', 'Il ne sera plus affiché. Le PM choisira le sien en se connectant.'), h('footer', copy));
+  copy.focus();
 }
 function userDialog(u, done) {
   const d = dialog(u.name), role = roles(u.role), pw = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, minLength: 8 });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
+  // Le compte Sinners et les admins gardent un mot de passe choisi à la main.
+  const byHand = u.role === 'admin' || u.name.toLowerCase() === 'sinners';
+  let sure = false;
+  const fresh = !byHand && button('Générer un nouveau mot de passe', '', () => {
+    if (!sure) { sure = true; fresh.textContent = 'Confirmer : l’ancien ne marchera plus'; setTimeout(() => { sure = false; fresh.textContent = 'Générer un nouveau mot de passe'; }, 4000); return; }
+    busy(fresh, async () => { const r = await api('PATCH', `/api/users/${u.id}`, { reset: true }); d.close(); generatedDialog(u.name, r.password); await done(); }, err);
+  });
   let armed = false;
   const del = !u.active && button('Supprimer le compte', 'danger', () => {
     if (!armed) { armed = true; del.textContent = 'Confirmer la suppression'; setTimeout(() => { armed = false; del.textContent = 'Supprimer le compte'; }, 4000); return; }
     busy(del, async () => { await api('DELETE', `/api/users/${u.id}`); d.close(); toast(`Compte ${u.name} supprimé.`); await done(); }, err);
   });
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('PATCH', `/api/users/${u.id}`, { ...(me.super ? { role: role.value } : {}), ...(pw.value ? { password: pw.value } : {}) }); d.close(); toast('Compte mis à jour.'); await done(); }, err); } },
-    !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.'), err,
-    h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), go, del)));
+    !!me.super && field('Rôle', role, 'Un admin gère la liste, les paiements et les comptes PM.'), byHand ? field('Nouveau mot de passe', pw, 'Laisse vide pour garder l’actuel.') : h('div.field', fresh), err,
+    h('footer', button(u.active ? 'Désactiver' : 'Réactiver', u.active ? 'danger' : '', (e) => busy(e.currentTarget, async () => { await api('PATCH', `/api/users/${u.id}`, { active: !u.active }); d.close(); toast(u.active ? `${u.name} ne peut plus se connecter.` : `${u.name} peut se reconnecter.`); await done(); }, err)), (me.super || byHand) && go, del)));
 }
 
 // ---------- réglages ----------

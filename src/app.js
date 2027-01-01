@@ -4,7 +4,7 @@ import { stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { openDb } from './db.js';
-import { hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
+import { generatePassword, hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
 import { model, search, matchList, pub } from './catalog.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
@@ -26,6 +26,10 @@ const SETTLE = 15 * 60_000;
 const isHouse = (u) => u.name.toLowerCase() === 'sinners';
 // Compteur, Comptes et Réglages : tous les admins sauf le compte du groupe, qui crée seulement des comptes PM.
 const manages = (u) => u.role === 'admin' && (!isHouse(u) || !!u.super);
+// Le mot de passe d'un PM est généré par le site, et il le remplace à la connexion. Jamais le compte du groupe, qui est partagé.
+const generated = (u) => u.role === 'pm' && !isHouse(u);
+const mustChange = (u) => !!u.must_change && !isHouse(u);
+const GENERATED = 'Le mot de passe d’un PM est maintenant généré par le site. Recharge la page.';
 // Seuls le compte du groupe et le super admin passent en « Reçu » (action validate) ce que les autres ont trouvé.
 const receives = (u) => isHouse(u) || !!u.super;
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
@@ -109,7 +113,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const uncount = (id) => run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
   // Le super admin trouve pour le groupe : ses trouvailles vont au compte Sinners. Renvoie ce compte, ou null pour les autres.
   const house = (me) => (isHouse(me) ? me.id : me.super ? one("SELECT id FROM users WHERE name = 'Sinners'")?.id ?? null : null);
-  const profile = (u) => ({ id: u.id, name: u.name, role: u.role, super: u.super, house: house(u), receives: receives(u) });
+  const profile = (u) => ({ id: u.id, name: u.name, role: u.role, super: u.super, house: house(u), receives: receives(u), mustChange: mustChange(u) });
   const actions = {
     found: { do: (id, me) => tx(() => {
       need(!shut(me), 'La liste est fermée pour le moment.', 409);
@@ -193,7 +197,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(u, GONE, 410); ownPassword(u);
     if (body.password === undefined) return { name: u.name };
     const hash = await hashPassword(password(body.password));
-    tx(() => { need(links.use(token), GONE, 410); run('UPDATE users SET hash = ? WHERE id = ?', hash, u.id); sess.dropUser(u.id); });
+    tx(() => { need(links.use(token), GONE, 410); run('UPDATE users SET hash = ?, must_change = 0 WHERE id = ?', hash, u.id); sess.dropUser(u.id); });
     perIp.clear(ip); perAccount.clear(`${ip}|${u.name.toLowerCase()}`);
     cookie(res, sess.create(u.id), sess.maxAge);
     return profile(u);
@@ -208,6 +212,18 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     run('UPDATE users SET hash = ? WHERE id = ?', await hashPassword(body.next), me.id);
     links.dropUser(me.id); sess.dropUser(me.id, token);
     return {};
+  });
+
+  // Seule action ouverte tant que le mot de passe généré n'est pas remplacé. Il vient d'être saisi : on ne le redemande pas.
+  on('POST', '/api/first-password', 'user', async ({ me, body, token }) => {
+    need(mustChange(me), 'Ton mot de passe est déjà choisi.', 409);
+    const old = one('SELECT hash FROM users WHERE id = ?', me.id).hash;
+    need(!(await checkPassword(password(body.next), old)), 'Choisis un mot de passe différent de celui qu’on t’a donné.');
+    const hash = await hashPassword(body.next);
+    // Entre-temps, un admin a pu en générer un autre : c'est alors le sien qui compte.
+    need(run('UPDATE users SET hash = ?, must_change = 0 WHERE id = ? AND hash = ?', hash, me.id, old).changes === 1, 'Ton mot de passe vient d’être changé. Reconnecte-toi.', 409);
+    links.dropUser(me.id); sess.dropUser(me.id, token);
+    return profile({ ...me, must_change: 0 });
   });
 
   on('GET', '/api/vehicles', 'user', ({ url, me }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, closed: closed(), vehicles: listVehicles(me) }));
@@ -286,10 +302,13 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(me.role === 'admin' || isHouse(me), 'Action réservée aux admins.', 403);
     const name = account(body.name), r = role(body.role);
     need(r === 'pm' || me.super, ONLY_SUPER, 403);
-    const hash = await hashPassword(password(body.password));
+    const auto = generated({ name, role: r });
+    need(!auto || body.password === undefined, GENERATED);
+    const pw = auto ? generatePassword() : password(body.password), hash = await hashPassword(pw);
     need(!one('SELECT 1 FROM users WHERE name = ?', name), 'Cet identifiant existe déjà.', 409);
-    run('INSERT INTO users (name, role, hash, created_at) VALUES (?,?,?,?)', name, r, hash, Date.now());
-    return {};
+    run('INSERT INTO users (name, role, hash, must_change, created_at) VALUES (?,?,?,?,?)', name, r, hash, +auto, Date.now());
+    // Seule fois où il est lisible : la base n'en garde que l'empreinte.
+    return auto ? { password: pw } : {};
   });
   on('PATCH', '/api/users/:id', 'manage', async ({ params: [id], body, me }) => {
     const get = () => { const x = one('SELECT * FROM users WHERE id = ? AND deleted = 0', +id); need(x, 'Ce compte n’existe plus.', 404); return x; };
@@ -299,21 +318,28 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
       need(!x.super || x.id === me.id, 'Le compte du super admin ne peut pas être modifié.', 403);
       need(boss || x.id === me.id || (x.role === 'pm' && body.role !== 'admin'), ONLY_SUPER, 403);
     };
+    const auto = body.reset === true;
+    const pwAllowed = (x) => {
+      need(!auto || generated(x), 'Seul le mot de passe d’un PM est généré.');
+      need(body.password === undefined || !generated(x), GENERATED);
+    };
     allowed(get());
     need(body.password === undefined || +id !== me.id, 'Change ton mot de passe depuis « Mon compte », avec l’actuel.', 403);
     if (body.role !== undefined) role(body.role);
     if (body.active !== undefined) need(typeof body.active === 'boolean', 'État inconnu.');
-    const hash = body.password !== undefined ? await hashPassword(password(body.password)) : null;
+    pwAllowed(get());
+    const pw = auto ? generatePassword() : body.password !== undefined ? password(body.password) : null;
+    const hash = pw && await hashPassword(pw);
     tx(() => {
-      const u = get(); allowed(u);
+      const u = get(); allowed(u); pwAllowed(u);
       const r = body.role ?? u.role, active = body.active === undefined ? u.active : +body.active;
       need(u.id !== me.id || (r === 'admin' && active), 'Tu ne peux pas retirer tes propres droits.');
-      run('UPDATE users SET role = ?, active = ?, hash = ? WHERE id = ?', r, active, hash ?? u.hash, u.id);
+      run('UPDATE users SET role = ?, active = ?, hash = ?, must_change = ? WHERE id = ?', r, active, hash ?? u.hash, hash ? +auto : u.must_change, u.id);
       if (hash) links.dropUser(u.id);
     });
     if ((hash || body.active === false) && +id !== me.id) sess.dropUser(+id);
     bump();
-    return {};
+    return auto ? { password: pw } : {};
   });
   // Le compteur garde les livraisons : un compte qui en a, ou qui a un véhicule en cours, devient « Nom (supprimé) ».
   on('DELETE', '/api/users/:id', 'manage', ({ params: [id], me }) => {
@@ -406,6 +432,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const token = new RegExp(`(?:^|; )${secure ? '__Host-' : ''}sinners=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
     const me = sess.user(token);
     need(r.level === 'none' || me, 'Connecte-toi pour continuer.', 401);
+    need(r.level === 'none' || !mustChange(me) || ['/api/me', '/api/first-password'].includes(path), 'Choisis d’abord ton mot de passe. Recharge la page.', 403);
     need(!['admin', 'manage'].includes(r.level) || me.role === 'admin', 'Page réservée aux admins.', 403);
     need(r.level !== 'manage' || manages(me), 'Cette page n’est pas ouverte au compte Sinners.', 403);
 
