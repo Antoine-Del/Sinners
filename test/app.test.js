@@ -321,7 +321,7 @@ test('un PM ne voit que les véhicules à trouver et les siens, jamais l’accue
   assert.equal(late.status, 409); assert.ok(!late.body.error.includes('Tom'));
   const photo = Object.fromEntries((await list()).map((v) => [v.id, `/photos/${v.front}`]));
   assert.deepEqual([(await lea('GET', photo[a])).status, (await lea('GET', photo[c])).status, (await lea('GET', photo[b])).status], [200, 200, 404]);
-  for (const f of ['home.js', 'chercheur.webp', 'sieste.webp']) {
+  for (const f of ['home.js', 'chercheur.webp', 'sieste.webp', 'star.webp']) {
     assert.deepEqual([(await client()('GET', `/api/accueil/${f}`)).status, (await lea('GET', `/api/accueil/${f}`)).status, (await admin('GET', `/api/accueil/${f}`)).status], [401, 403, 200], f);
     for (const old of [`/${f}`, `/accueil/${f}`, `/private/${f}`]) assert.equal((await lea('GET', old)).status, 404, old);
   }
