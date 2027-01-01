@@ -14,7 +14,9 @@ const mine = (v) => v.userId === me.id || (!!me.house && v.userId === me.house);
 // Passer en « Reçu » les trouvailles des autres : compte Sinners et super admin, hors « Vue Petite Main ».
 const receives = () => me.receives && !asPm;
 // Liste fermée : un PM n'a plus rien à trouver (le serveur ne lui envoie plus ces véhicules), « Vue Petite Main » fait pareil.
-const shut = () => closed && !isAdmin() && !receives();
+const shut = () => closed && listOnly();
+// Un PM n'a que la liste à trouver, et « Vue Petite Main » aussi. Le compte Sinners garde le suivi.
+const listOnly = () => !isAdmin() && !receives();
 const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main. Pour revenir, touche la roue.' : 'Retour à la vue admin.'); }
 
@@ -217,9 +219,9 @@ function passwordDialog() {
 }
 
 // ---------- liste ----------
-// Un admin suit les véhicules jusqu'au paiement, ce qui est payé ne l'intéresse plus. Un PM voit ce qui reste à trouver, puis seulement ce qu'on lui doit ou lui a payé.
-const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer']] : [['todo', 'À trouver'], me.house ? ['found', 'Trouvé'] : ['topay', 'À payer'], ['paid', 'Payé']]);
-const stage = (v) => ({ todo: 'todo', delivered: isAdmin() || me.house ? 'found' : 'topay', validated: !isAdmin() && me.house ? 'found' : 'topay', paid: 'paid' })[v.status];
+// Un admin suit les véhicules jusqu'au paiement, ce qui est payé ne l'intéresse plus. Un PM voit ce qui reste à trouver, rien d'autre.
+const tabsFor = () => (isAdmin() ? [['todo', 'À trouver'], ['found', 'Trouvé'], ['topay', 'À payer']] : listOnly() ? [['todo', 'À trouver']] : [['todo', 'À trouver'], ['found', 'Trouvé'], ['paid', 'Payé']]);
+const stage = (v) => ({ todo: 'todo', delivered: 'found', validated: isAdmin() ? 'topay' : 'found', paid: 'paid' })[v.status];
 const inTab = (v, t) => stage(v) === t && ((t === 'todo' && !shut()) || isAdmin() || mine(v) || (receives() && v.status === 'delivered'));
 function stateText(v) {
   const own = v.userId === me.id, who = v.user || 'un ancien compte';
@@ -287,7 +289,9 @@ function draw() {
   if ($tabs.childElementCount !== TABS.length) $tabs.replaceChildren(...TABS.map(([k, label]) => h('button', { type: 'button', onclick: () => { tab = k; draw(); } }, label, h('span'))));
   TABS.forEach(([k], i) => { const b = $tabs.children[i]; b.setAttribute('aria-pressed', tab === k); b.lastChild.textContent = vehicles.filter((v) => inTab(v, k)).length || ''; });
   // La recherche n'apparaît que lorsque la liste est assez longue pour en avoir besoin.
-  $find.hidden = vehicles.length < 8 && !query;
+  $tabs.hidden = TABS.length < 2;
+  $find.hidden = vehicles.filter((v) => TABS.some(([k]) => inTab(v, k))).length < 8 && !query;
+  $find.parentElement.hidden = $tabs.hidden && $find.hidden;
   const q = fold(query.trim());
   const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
   const els = shown.map((v) => {
@@ -307,16 +311,18 @@ function draw() {
   if (!typing) fresh.forEach(fx.arrive);
 }
 function empty(q) {
-  const [t, p] = tab === 'todo' && shut() ? ['La liste est fermée', 'Personne n’est là pour le moment. Reviens plus tard.'] : q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
+  const [t, p] = tab === 'todo' && shut() ? ['La liste est fermée'] : q ? ['Aucun véhicule ne correspond', 'Essaie un autre nom ou un autre filtre.']
     : !vehicles.length ? ['La liste est vide', isAdmin() ? 'Appuie sur « Ajouter » pour mettre le premier véhicule.' : 'Un admin n’a pas encore ajouté de véhicule.']
-      : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: isAdmin() ? ['Rien de trouvé', 'Les véhicules trouvés arrivent ici.'] : ['Rien en attente', 'Ce que tu trouves reste ici 15 minutes, puis passe en payé.'], topay: isAdmin() ? ['Rien à payer', 'Les véhicules reçus arrivent ici.'] : ['Rien à payer', 'Les véhicules que tu as trouvés arrivent ici.'], paid: ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
-  return h('div.empty', skull(), h('h2', t), h('p', p));
+      : { todo: ['Rien à trouver', 'Tous les véhicules de la liste ont été trouvés.'], found: isAdmin() ? ['Rien de trouvé', 'Les véhicules trouvés arrivent ici.'] : ['Rien en attente', 'Ce que tu trouves reste ici 15 minutes, puis passe en payé.'], topay: ['Rien à payer', 'Les véhicules reçus arrivent ici.'], paid: ['Rien de payé', 'Les véhicules qu’on t’a payés arrivent ici.'] }[tab];
+  return h('div.empty', skull(), h('h2', t), p && h('p', p));
 }
 
 const DONE = { found: 'Trouvé. En attente de réception.', lost: 'De nouveau à trouver.', refuse: 'De nouveau à trouver.', validate: 'Reçu, à payer.', unvalidate: 'Réception annulée.', pay: 'Marqué payé.', unpay: 'De nouveau à payer.', reopen: 'De nouveau à trouver.' };
-// Un véhicule payé quitte l'écran d'un admin : l'erreur se rattrape tout de suite, depuis le message.
+// Un véhicule payé quitte l'écran d'un admin, un véhicule trouvé celui d'un PM : l'erreur se rattrape tout de suite, depuis le message.
 function done(v, name) {
-  toast(name === 'found' && me.house ? 'Trouvé. Payé dans 15 minutes.' : DONE[name], false, name === 'pay' && ((e) => busy(e.currentTarget, async () => { try { await api('POST', `/api/vehicles/${v.id}/unpay`); toast(DONE.unpay); } finally { await refresh(); } })));
+  const back = name === 'pay' ? 'unpay' : name === 'found' && listOnly() ? 'lost' : null;
+  const text = name !== 'found' ? DONE[name] : listOnly() ? 'Trouvé.' : me.house ? 'Trouvé. Payé dans 15 minutes.' : DONE.found;
+  toast(text, false, back && ((e) => busy(e.currentTarget, async () => { try { await api('POST', `/api/vehicles/${v.id}/${back}`); toast(DONE[back]); } finally { await refresh(); } })));
 }
 const act = (v, name) => (e) => {
   const card = e.currentTarget.closest('.v');
