@@ -488,17 +488,43 @@ function addDialog() {
     await refresh();
   }).then(() => { go.disabled = !chosen; });
   d.append(input, hint, list,
-    h('footer', button('Coller une liste', '', () => { d.close(); pasteDialog(); }), go));
+    h('footer', button('Liste ou capture', '', () => { d.close(); pasteDialog(); }), go));
+  onImage(d, (f) => { d.close(); pasteDialog(f); });
   input.setAttribute('aria-label', 'Nom du véhicule'); input.focus();
 }
 
-function pasteDialog() {
-  const d = dialog('Coller une liste');
+/** Ctrl+V d'une image n'importe où dans la fenêtre. */
+const onImage = (d, fn) => d.addEventListener('paste', (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); fn(f); } });
+
+function pasteDialog(image) {
+  const d = dialog('Ajouter une liste');
   const area = h('textarea', { placeholder: 'Sultan\nAdder\nT20', spellcheck: false });
   const err = h('p.error', { role: 'alert' });
   const go = button('Vérifier la liste', 'main', () => busy(go, async () => review(await api('POST', '/api/match', { text: area.value })), err));
-  const first = h('div', field('Un véhicule par ligne', area), err, h('footer', go));
-  d.append(first); area.focus();
+  // La capture est lue par le serveur, puis suit le même chemin qu'une liste collée : rien n'est ajouté sans vérification.
+  const read = (btn, get) => busy(btn, async () => {
+    const label = btn.textContent;
+    shots.forEach((b) => { b.disabled = true; }); go.disabled = true;
+    try {
+      const f = await get(); btn.textContent = 'Lecture…';
+      const found = await api('POST', '/api/match/capture', await shrink(f, 2600, 0.95));
+      area.value = found.map((x) => x.raw).join('\n');
+      if (d.open) review(found);
+    } finally { btn.textContent = label; shots.forEach((b) => { b.disabled = false; }); go.disabled = false; }
+  }, err);
+  const copied = async () => {
+    let items;
+    try { items = await navigator.clipboard.read(); } catch { throw new Error('Impossible de lire l’image copiée. Choisis-la dans tes photos.'); }
+    for (const i of items) { const type = i.types.find((x) => x.startsWith('image/')); if (type) return i.getType(type); }
+    throw new Error('Aucune image copiée. Copie ta capture, puis réessaie.');
+  };
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) read(choose, () => f); } });
+  const choose = button('Choisir une capture', '', () => file.click());
+  const paste = navigator.clipboard?.read && button('Coller la capture', '', () => read(paste, copied));
+  const shots = [paste, choose].filter(Boolean);
+  const first = h('div', h('div.shots', shots, file), field('Ou les noms, un par ligne', area), err, h('footer', go));
+  d.append(first); onImage(d, (f) => { if (!first.hidden) read(choose, () => f); });
+  if (image) read(choose, () => image); else if (matchMedia('(pointer: fine)').matches) area.focus();
 
   function review(found) {
     const rows = found.map((f) => {
@@ -537,13 +563,13 @@ function pasteDialog() {
 
 // ---------- modification ----------
 /** Réduit la photo dans le navigateur avant l'envoi. */
-async function shrink(file) {
+async function shrink(file, max = 1200, quality = 0.86) {
   let bmp;
   try { bmp = await createImageBitmap(file); } catch { throw new Error('Cette image est illisible. Essaie en JPG ou PNG.'); }
-  const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = h('canvas', { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
-  return new Promise((ok, ko) => c.toBlob((b) => (b ? ok(b) : ko(new Error('Cette image est illisible.'))), 'image/jpeg', 0.86));
+  return new Promise((ok, ko) => c.toBlob((b) => (b ? ok(b) : ko(new Error('Cette image est illisible.'))), 'image/jpeg', quality));
 }
 function editDialog(v) {
   const d = dialog(`Modifier ${v.name}`);
