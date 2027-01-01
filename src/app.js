@@ -84,17 +84,21 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   };
   const count = (v) => run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', v.id, v.user_id, v.name, Date.now());
   const uncount = (id) => run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
+  // Le super admin trouve pour le groupe : ses trouvailles vont au compte Sinners. Renvoie ce compte, ou null pour les autres.
+  const house = (me) => (isHouse(me) ? me.id : me.super ? one("SELECT id FROM users WHERE name = 'Sinners'")?.id ?? null : null);
+  const profile = (u) => ({ id: u.id, name: u.name, role: u.role, super: u.super, house: house(u) });
   const actions = {
     found: { do: (id, me) => tx(() => {
-      const now = Date.now(), house = isHouse(me);
-      const r = run("UPDATE vehicles SET status = ?, paid_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", house ? 'validated' : 'delivered', house ? now : null, me.id, now, id);
-      if (r.changes === 1) { if (house) count(vehicle(id)); return; }
+      const now = Date.now(), group = house(me);
+      const r = run("UPDATE vehicles SET status = ?, paid_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", group ? 'validated' : 'delivered', group ? now : null, group ?? me.id, now, id);
+      if (r.changes === 1) { if (group) count(vehicle(id)); return; }
       const v = vehicle(id), who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
       throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${me.role === 'admin' ? who : 'quelqu’un'} l’a déjà trouvé.`);
     }) },
     lost: { do: (id, me) => tx(() => {
       // Le compte du groupe saute la validation : il peut donc aussi revenir sur un véhicule payé.
-      if (isHouse(me) && one('SELECT 1 FROM vehicles WHERE id = ? AND user_id = ? AND paid_at IS NOT NULL', id, me.id)) {
+      const group = house(me);
+      if (group && one('SELECT 1 FROM vehicles WHERE id = ? AND user_id = ? AND paid_at IS NOT NULL', id, group)) {
         move(id, { sql: 'paid_at IS NOT NULL' }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus à ton nom.');
         return uncount(id);
       }
@@ -134,10 +138,10 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(ok, 'Identifiant ou mot de passe incorrect.', 401);
     perIp.clear(ip); perAccount.clear(k);
     cookie(res, sess.create(u.id), sess.maxAge);
-    return { id: u.id, name: u.name, role: u.role, super: u.super };
+    return profile(u);
   });
   on('POST', '/api/logout', 'none', ({ token, res }) => { sess.drop(token); cookie(res, '', 0); return {}; });
-  on('GET', '/api/me', 'user', ({ me }) => me);
+  on('GET', '/api/me', 'user', ({ me }) => profile(me));
   // Il faut déjà connaître le mot de passe : une session volée ne suffit pas à créer un lien.
   on('POST', '/api/password-link', 'user', async ({ me, body, ip }) => {
     const k = `${ip}|pw${me.id}`;
@@ -158,7 +162,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     tx(() => { need(links.use(token), GONE, 410); run('UPDATE users SET hash = ? WHERE id = ?', hash, u.id); sess.dropUser(u.id); });
     perIp.clear(ip); perAccount.clear(`${ip}|${u.name.toLowerCase()}`);
     cookie(res, sess.create(u.id), sess.maxAge);
-    return { id: u.id, name: u.name, role: u.role, super: u.super };
+    return profile(u);
   });
   on('POST', '/api/password', 'user', async ({ me, body, token, ip }) => {
     const k = `${ip}|pw${me.id}`;
