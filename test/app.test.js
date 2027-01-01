@@ -285,3 +285,24 @@ test('variantes : les autres versions du même modèle sont indiquées', async (
   assert.deepEqual(also['Buffalo STX'], ['Buffalo', 'Buffalo EVX', 'Buffalo S']);
   for (const n of ['Adder', 'Buffalo Cruiser', 'Moddée']) assert.deepEqual(also[n], [], n);
 });
+
+test('ardoise : admins seulement, texte libre, réglée puis remise en cours', async (t) => {
+  const { admin, login } = await boot(t);
+  const lea = await login('Lea');
+  const get = async () => (await admin('GET', '/api/debts')).body;
+  assert.deepEqual(await get(), { debts: [], names: ['Lea', 'Tom'] });
+  for (const b of [{ who: 'Lea' }, { who: ' ', owed: '5' }, { who: 'Lea', owed: ' ', due: '' }, { who: 'Lea', due: 'x'.repeat(121) }, { who: 'Lea', owed: 5 }]) assert.equal((await admin('POST', '/api/debts', b)).status, 400, JSON.stringify(b));
+  const { id } = (await admin('POST', '/api/debts', { who: 'Lea', owed: ' 50.000$ ', due: '' })).body;
+  for (const [m, p] of [['GET', ''], ['POST', ''], ['PATCH', `/${id}`], ['DELETE', `/${id}`], ['POST', `/${id}/settle`], ['POST', `/${id}/unsettle`]]) assert.equal((await lea(m, `/api/debts${p}`, { who: 'x', owed: 'y' })).status, 403, `${m} ${p}`);
+  let [d] = (await get()).debts;
+  assert.deepEqual([d.who, d.owed, d.due, d.createdBy, d.settledAt], ['Lea', '50.000$', null, 'Boss', null]);
+  assert.equal((await admin('PATCH', `/api/debts/${id}`, { who: 'Les Ballas', due: '2 Uzi' })).status, 200);
+  assert.equal((await admin('POST', `/api/debts/${id}/settle`)).status, 200);
+  assert.equal((await admin('POST', `/api/debts/${id}/settle`)).status, 409);
+  [d] = (await get()).debts;
+  assert.deepEqual([d.who, d.owed, d.due, d.settledBy, d.settledAt > 0], ['Les Ballas', null, '2 Uzi', 'Boss', true]);
+  assert.equal((await admin('POST', `/api/debts/${id}/unsettle`)).status, 200);
+  assert.equal((await get()).debts[0].settledAt, null);
+  assert.equal((await admin('DELETE', `/api/debts/${id}`)).status, 200);
+  for (const [m, p] of [['DELETE', ''], ['PATCH', ''], ['POST', '/settle']]) assert.equal((await admin(m, `/api/debts/${id}${p}`, { who: 'x', owed: 'y' })).status, 404);
+});

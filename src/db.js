@@ -83,6 +83,17 @@ export function openDb(dir) {
       qty INTEGER NOT NULL CHECK (qty >= 0),
       PRIMARY KEY (place_id, unit_id, reserve)
     );
+    CREATE TABLE IF NOT EXISTS debts (
+      id INTEGER PRIMARY KEY,
+      who TEXT NOT NULL,
+      -- owed : on leur doit ; due : ils nous doivent. Texte libre.
+      owed TEXT,
+      due TEXT,
+      created_at INTEGER NOT NULL,
+      created_by TEXT NOT NULL,
+      settled_at INTEGER,
+      settled_by TEXT
+    );
   `);
   // Le super admin est le premier compte admin créé. Lui seul nomme et retire les admins.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'super')) {

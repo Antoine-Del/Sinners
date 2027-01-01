@@ -1,5 +1,6 @@
 import * as fx from './fx.js';
 import { stockPages } from './stock.js';
+import { debtPages } from './debts.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 let me = null, vehicles = null, version = 0, tab = 'todo', query = '', timer = 0;
@@ -134,7 +135,7 @@ async function checkBuild() {
 }
 
 // ---------- structure ----------
-const ADMIN_PAGES = ['comptes', 'reglages'];
+const ADMIN_PAGES = ['ardoise', 'comptes', 'reglages'];
 const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 /** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
 function whole(text) {
@@ -154,8 +155,9 @@ function removeButton(path, confirm, done, err) {
 const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
+const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const allowed = (page) => !ADMIN_PAGES.includes(page) || isAdmin();
-const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
+const pages = { '': ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
 function render() {
   clearTimeout(timer);
   const link = location.hash.match(/^#mdp=([\w-]+)$/);
