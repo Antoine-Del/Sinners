@@ -20,6 +20,8 @@ const HEADERS = {
 };
 
 class Fail extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+// Le compte du groupe : ce qu'il trouve n'est ni à valider ni à payer.
+const isHouse = (u) => u.name.toLowerCase() === 'sinners';
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 
@@ -80,23 +82,32 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const r = run(`UPDATE vehicles SET ${set}, changed_at = ? WHERE id = ? AND ${from.sql}`, ...args, Date.now(), id, ...(from.args || []));
     need(r.changes === 1, conflict, 409);
   };
+  const count = (v) => run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', v.id, v.user_id, v.name, Date.now());
+  const uncount = (id) => run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
   const actions = {
-    found: { do: (id, me) => {
-      const r = run("UPDATE vehicles SET status = 'delivered', user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", me.id, Date.now(), id);
-      if (r.changes === 1) return;
+    found: { do: (id, me) => tx(() => {
+      const now = Date.now(), house = isHouse(me);
+      const r = run("UPDATE vehicles SET status = ?, paid_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", house ? 'validated' : 'delivered', house ? now : null, me.id, now, id);
+      if (r.changes === 1) { if (house) count(vehicle(id)); return; }
       const v = vehicle(id), who = v.user_id && one('SELECT name FROM users WHERE id = ?', v.user_id)?.name;
       throw new Fail(409, v.user_id === me.id ? 'Tu as déjà trouvé ce véhicule.' : `Trop tard, ${me.role === 'admin' ? who : 'quelqu’un'} l’a déjà trouvé.`);
-    } },
-    lost: { do: (id, me) => move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.') },
+    }) },
+    lost: { do: (id, me) => tx(() => {
+      // Le compte du groupe saute la validation : il peut donc aussi revenir sur un véhicule payé.
+      if (isHouse(me) && one('SELECT 1 FROM vehicles WHERE id = ? AND user_id = ? AND paid_at IS NOT NULL', id, me.id)) {
+        move(id, { sql: 'paid_at IS NOT NULL' }, "status = 'todo', user_id = NULL, paid_at = NULL", [], 'Ce véhicule n’est plus à ton nom.');
+        return uncount(id);
+      }
+      move(id, { sql: "status = 'delivered' AND user_id = ?", args: [me.id] }, "status = 'todo', user_id = NULL", [], 'Ce véhicule n’est plus en attente à ton nom.');
+    }) },
     refuse: { admin: true, do: (id) => move(id, { sql: "status = 'delivered'" }, "status = 'todo', user_id = NULL", [], 'Ce véhicule a déjà été traité.') },
     validate: { admin: true, do: (id) => tx(() => {
       move(id, { sql: "status = 'delivered'" }, "status = 'validated'", [], 'Ce véhicule a déjà été traité.');
-      const v = vehicle(id);
-      run('INSERT INTO deliveries (vehicle_id, user_id, name, qty, validated_at) VALUES (?,?,?,1,?)', id, v.user_id, v.name, Date.now());
+      count(vehicle(id));
     }) },
     unvalidate: { admin: true, do: (id) => tx(() => {
       move(id, { sql: "status = 'validated' AND paid_at IS NULL" }, "status = 'delivered'", [], 'Ce véhicule n’est plus à payer.');
-      run('DELETE FROM deliveries WHERE id = (SELECT MAX(id) FROM deliveries WHERE vehicle_id = ?)', id);
+      uncount(id);
     }) },
     pay: { admin: true, do: (id) => move(id, { sql: "status = 'validated' AND paid_at IS NULL" }, 'paid_at = ?', [Date.now()], 'Ce véhicule n’est plus à payer.') },
     unpay: { admin: true, do: (id) => move(id, { sql: 'paid_at IS NOT NULL' }, 'paid_at = NULL', [], 'Ce véhicule n’est plus marqué payé.') },
