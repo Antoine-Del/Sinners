@@ -30,6 +30,8 @@ const manages = (u) => u.role === 'admin' && (!isHouse(u) || !!u.super);
 const receives = (u) => isHouse(u) || !!u.super;
 const ONLY_SUPER = 'Seul le super admin peut gérer les comptes admin.';
 const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
+// Le compte du groupe est partagé : son mot de passe ne se change que depuis Comptes, par le super admin s'il est admin.
+const ownPassword = (u) => need(!isHouse(u) || u.super, 'Le mot de passe du compte Sinners ne se change pas ici. Demande au super admin.', 403);
 
 export async function createApp({ dir, admin, stockSeed, stockIcons, secure = true, mainHost, photos: photoOpts = {} }) {
   const db = openDb(dir);
@@ -175,6 +177,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   on('GET', '/api/me', 'user', ({ me }) => profile(me));
   // Il faut déjà connaître le mot de passe : une session volée ne suffit pas à créer un lien.
   on('POST', '/api/password-link', 'user', async ({ me, body, ip }) => {
+    ownPassword(me);
     const k = `${ip}|pw${me.id}`;
     need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
     perAccount.fail(k);
@@ -187,7 +190,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
     const u = links.user(token);
     if (!u) perAccount.fail(k);
-    need(u, GONE, 410);
+    need(u, GONE, 410); ownPassword(u);
     if (body.password === undefined) return { name: u.name };
     const hash = await hashPassword(password(body.password));
     tx(() => { need(links.use(token), GONE, 410); run('UPDATE users SET hash = ? WHERE id = ?', hash, u.id); sess.dropUser(u.id); });
@@ -196,6 +199,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return profile(u);
   });
   on('POST', '/api/password', 'user', async ({ me, body, token, ip }) => {
+    ownPassword(me);
     const k = `${ip}|pw${me.id}`;
     need(!perAccount.blocked(k), 'Trop d’essais. Réessaie dans 15 minutes.', 429);
     password(body.next); perAccount.fail(k);

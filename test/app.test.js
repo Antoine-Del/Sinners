@@ -466,6 +466,22 @@ test('compte Sinners admin : ni compteur, ni comptes, ni réglages, le reste com
   assert.equal((await max('DELETE', `/api/users/${id}`)).status, 403);
 });
 
+test('compte Sinners : ne change pas son mot de passe, le super admin si', async (t) => {
+  const { app, admin, login, client } = await boot(t), lea = await login('Lea');
+  await admin('POST', '/api/users', { name: 'Sinners', role: 'admin', password: 'motdepasse' });
+  const us = await login('Sinners'), id = (await us('GET', '/api/me')).body.id;
+  assert.equal((await us('POST', '/api/password', { current: 'motdepasse', next: 'nouveau-mdp' })).status, 403);
+  assert.equal((await us('POST', '/api/password-link', { current: 'motdepasse' })).status, 403);
+  assert.equal((await us('PATCH', `/api/users/${id}`, { password: 'nouveau-mdp' })).status, 403);
+  // Un lien créé avant cette règle ne sert plus.
+  const { token } = (await lea('POST', '/api/password-link', { current: 'motdepasse' })).body;
+  app.db.exec(`UPDATE links SET user_id = ${id}`);
+  assert.equal((await client()('POST', '/api/password-reset', { token, password: 'nouveau-mdp' })).status, 403);
+  await login('Sinners');
+  assert.equal((await admin('PATCH', `/api/users/${id}`, { password: 'nouveau-mdp' })).status, 200);
+  assert.equal((await us('GET', '/api/me')).status, 401); await login('Sinners', 'nouveau-mdp');
+});
+
 test('liste fermée : plus rien à trouver pour les PM, le reste continue', async (t) => {
   const { app, admin, login, list } = await boot(t), lea = await login('Lea');
   for (const [name, role] of [['Sinners', 'pm'], ['Chef', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });
