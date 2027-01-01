@@ -17,7 +17,7 @@ const receives = () => me.receives && !asPm;
 const shut = () => closed && listOnly();
 // Un PM n'a que la liste à trouver, et « Vue Petite Main » aussi. Le compte Sinners garde le suivi.
 const listOnly = () => !isAdmin() && !receives();
-// Le compte Sinners n'a ni Compteur, ni Comptes, ni Réglages : il crée seulement des comptes PM.
+// Le compte Sinners n'a ni Compteur, ni Comptes, ni Réglages, ni « Vue Petite Main », ni changement de mot de passe : il crée seulement des comptes PM.
 const isGroup = () => me.house === me.id && !me.super;
 const isBoss = () => isAdmin() && !!me.super;
 function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main. Pour revenir, touche la roue.' : 'Retour à la vue admin.'); }
@@ -186,6 +186,8 @@ function render() {
   const link = location.hash.match(/^#mdp=([\w-]+)$/);
   if (link) return resetView(link[1]);
   if (!me) return loginView();
+  // Un onglet resté en « Vue Petite Main » n'aurait plus de bouton pour en sortir.
+  if (asPm && isGroup()) { asPm = false; sessionStorage.removeItem('vue-pm'); }
   let page = location.hash.slice(1);
   if (!Object.hasOwn(pages, page) || !allowed(page)) page = isAdmin() ? '' : 'vehicules';
   const links = Object.entries(pages).filter(([k]) => k && allowed(k) && !GEAR_PAGES.includes(k));
@@ -203,11 +205,11 @@ function gearMenu(page) {
   const look = h('div.choice', { role: 'group', 'aria-label': 'Apparence' }, [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(theme.get() === k), onclick: (e) => { theme.set(k); [...look.children].forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label)));
   d.append(...[
     (me.role === 'admin' || isGroup()) && h('nav.links', { 'aria-label': 'Administration' },
-      isGroup() && !asPm && h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM'),
+      isGroup() && h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM'),
       GEAR_PAGES.filter(allowed).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
-      me.role === 'admin' && h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
+      !isGroup() && h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
     h('p.muted.lab', 'Apparence'), look,
-    h('div.links', h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
+    h('div.links', !isGroup() && h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
       h('button', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); }) }, 'Se déconnecter')),
   ].filter(Boolean));
 }
