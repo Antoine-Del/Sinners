@@ -436,3 +436,29 @@ test('adresse principale : la page ouverte depuis une autre adresse y est renvoy
   assert.deepEqual(await get('/', { host: 'ancien.test', 'sec-fetch-dest': 'empty' }), [200, undefined]);
   for (const p of ['/healthz', '/app.js']) assert.equal((await get(p, { host: 'ancien.test' }))[0], 200);
 });
+
+test('liste fermée : plus rien à trouver pour les PM, le reste continue', async (t) => {
+  const { app, admin, login, list } = await boot(t), lea = await login('Lea');
+  for (const [name, role] of [['Sinners', 'pm'], ['Chef', 'admin']]) await admin('POST', '/api/users', { name, role, password: 'motdepasse' });
+  const [sinners, chef] = [await login('Sinners'), await login('Chef')];
+  const [a, b, c] = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }, { model: 't20' }] })).body.ids;
+  await app.photos.idle();
+  await lea('POST', `/api/vehicles/${a}/found`);
+  const ids = async (who) => (await list(who)).map((v) => v.id).sort();
+  const photo = `/photos/${(await list()).find((v) => v.id === b).front}`;
+  for (const who of [lea, chef]) assert.equal((await who('POST', '/api/list', { closed: true })).status, 403);
+  assert.equal((await admin('POST', '/api/list', { closed: 1 })).status, 400);
+  const { version } = (await lea('GET', '/api/vehicles')).body;
+  assert.equal((await admin('POST', '/api/list', { closed: true })).status, 200);
+  const seen = (await lea('GET', `/api/vehicles?v=${version}`)).body;
+  assert.deepEqual([seen.closed, seen.vehicles.map((v) => v.id)], [true, [a]]);
+  assert.equal((await lea('POST', `/api/vehicles/${b}/found`)).status, 409);
+  assert.equal((await lea('GET', photo)).status, 404);
+  for (const who of [admin, chef, sinners]) assert.deepEqual(await ids(who), [a, b, c]);
+  assert.equal((await sinners('POST', `/api/vehicles/${c}/found`)).status, 200);
+  assert.equal((await lea('POST', `/api/vehicles/${a}/lost`)).status, 200);
+  assert.deepEqual(await ids(lea), []);
+  assert.equal((await sinners('POST', '/api/list', { closed: false })).status, 200);
+  assert.deepEqual(await ids(lea), [a, b]);
+  assert.equal((await lea('POST', `/api/vehicles/${b}/found`)).status, 200);
+});

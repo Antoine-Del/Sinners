@@ -111,6 +111,10 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
   .title { margin-bottom: 1.75rem; } h1 { font-size: 3.5rem; }
 }
 
+/* Liste ouverte ou fermée */
+.gate { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; margin-bottom: .75rem; }
+.gate p { color: var(--ink-2); } .gate.closed p { color: var(--accent); font-weight: 600; }
+
 /* Filtres : du texte, sans cadre */
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 2rem; margin-bottom: 1.25rem; }
 .tabs { display: flex; gap: 1.375rem; overflow-x: auto; margin: 0 -1.25rem; padding: 0 1.25rem; scrollbar-width: none; }
@@ -176,8 +180,9 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
   body:has(main.list) .top, main.list { max-width: 1680px; }
   body:has(main.list) .top { padding-top: .75rem; }
   main.list { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem 2rem; padding-top: 1rem; padding-bottom: 2rem; }
-  .list .title { display: contents; } .list h1 { font-size: 2.75rem; } .list .title .btn { order: 1; }
-  .list .tools { flex: 1; flex-wrap: nowrap; margin: 0; min-width: 0; } .list .grid { order: 2; flex: 0 0 100%; }
+  .list .title { display: contents; } .list h1 { font-size: 2.75rem; } .list .title .btn { order: 2; }
+  .list .gate { order: 1; margin: 0; } .gate:not(.closed) p { display: none; }
+  .list .tools { flex: 1; flex-wrap: nowrap; margin: 0; min-width: 0; } .list .grid { order: 3; flex: 0 0 100%; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
 }
 /* Très grand écran (1440p et plus) : 5 véhicules par ligne et 3 lignes à l'écran. La hauteur de l'écran donne celle des photos, qui donne la largeur de la page. */

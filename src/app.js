@@ -73,9 +73,12 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const r = run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), now, now);
     return Number(r.lastInsertRowid);
   }
+  // Liste fermée : rien à trouver pour les PM. Les admins et le compte du groupe gardent tout.
+  const closed = () => !!one("SELECT value FROM settings WHERE key = 'closed'")?.value;
+  const shut = (me) => me.role !== 'admin' && !receives(me) && closed();
   // Un PM ne reçoit que les véhicules à trouver et ceux que son compte a trouvés.
   // Le compte Sinners, s'il est PM, reçoit aussi les trouvailles qu'il doit passer en « Reçu ».
-  const seen = (me) => (me.role === 'admin' ? '1' : `(v.status = 'todo' OR v.user_id = ${+me.id}${receives(me) ? " OR v.status = 'delivered'" : ''})`);
+  const seen = (me) => (me.role === 'admin' ? '1' : `(${shut(me) ? '' : "v.status = 'todo' OR "}v.user_id = ${+me.id}${receives(me) ? " OR v.status = 'delivered'" : ''})`);
   const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt, v.settle_at AS settleAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id WHERE ${seen(me)} ORDER BY v.created_at DESC, v.id DESC`)
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
@@ -93,6 +96,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const profile = (u) => ({ id: u.id, name: u.name, role: u.role, super: u.super, house: house(u), receives: receives(u) });
   const actions = {
     found: { do: (id, me) => tx(() => {
+      need(!shut(me), 'La liste est fermée pour le moment.', 409);
       const now = Date.now(), group = house(me);
       const r = run("UPDATE vehicles SET status = 'delivered', moved_from = NULL, settle_at = ?, user_id = ?, changed_at = ? WHERE id = ? AND status = 'todo'", group ? now + SETTLE : null, group ?? me.id, now, id);
       if (r.changes === 1) return;
@@ -188,7 +192,14 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return {};
   });
 
-  on('GET', '/api/vehicles', 'user', ({ url, me }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, vehicles: listVehicles(me) }));
+  on('GET', '/api/vehicles', 'user', ({ url, me }) => (url.searchParams.get('v') === String(version) ? { version, build, same: true } : { version, build, closed: closed(), vehicles: listVehicles(me) }));
+  on('POST', '/api/list', 'user', ({ body, me }) => {
+    need(receives(me), 'Seuls Sinners et le super admin ouvrent et ferment la liste.', 403);
+    need(typeof body.closed === 'boolean', 'État inconnu.');
+    run("INSERT INTO settings (key, value) VALUES ('closed', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", +body.closed);
+    bump();
+    return {};
+  });
   on('GET', '/api/scores', 'admin', () => all(`SELECT u.id, u.name, u.role, COUNT(d.id) AS deliveries, MAX(d.validated_at) AS last
     FROM users u LEFT JOIN deliveries d ON d.user_id = u.id GROUP BY u.id HAVING deliveries > 0 OR (u.role = 'pm' AND u.active = 1)
     ORDER BY deliveries DESC, u.name COLLATE NOCASE`));
