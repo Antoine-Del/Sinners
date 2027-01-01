@@ -7,6 +7,7 @@ import { openDb } from './db.js';
 import { hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
 import { model, search, matchList, pub } from './catalog.js';
 import { stock } from './stock.js';
+import { debts } from './debts.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
 
 const PUBLIC = new URL('../public/', import.meta.url).pathname;
@@ -260,6 +261,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   });
   on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
   const st = stock({ db, on, need, text, one, all, run, tx });
+  debts({ on, need, text, one, all, run });
   st.seed(stockSeed); st.seedIcons(stockIcons);
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res }) => sendPhoto(res, f));
 
