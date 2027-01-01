@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -419,6 +420,30 @@ test('liste collée et recherche', () => {
   const r = matchList('sultan rs\nadder, T20\n\nZentorrno\nbmw m4 comp');
   assert.deepEqual(r.map((x) => [x.options[0]?.model, x.sure]), [['sultanrs', true], ['adder', true], ['t20', true], ['zentorno', false], [undefined, false]]);
   assert.equal(search('elegy2')[0].n, 'Elegy RH8'); assert.equal(search('truffade add')[0].m, 'adder');
+});
+
+const NEED = "J'ai besoin de : Asbo, Camion de\nferrailleur, Double-\nT, Taco Van, Tahoma coupé.";
+const names = (r) => r.map((x) => x.options[0]?.name);
+test('liste du jeu : phrase retirée, noms coupés recollés, le reste de la capture ignoré', () => {
+  const want = ['Asbo', 'Scrap Truck', 'Double-T', 'Taco Van', 'Tahoma Coupe'];
+  const r = matchList(NEED);
+  assert.deepEqual(names(r), want); assert.ok(r.every((x) => x.sure));
+  assert.deepEqual(names(matchList(`21:14 Messages\n\n${NEED}\n\nOk, je regarde, merci`, { capture: true })), want);
+  assert.deepEqual(names(matchList(`${NEED}\n${NEED.replace('Asbo', 'Adder')}`, { capture: true })), [...want, 'Adder', ...want.slice(1)]);
+  assert.deepEqual(names(matchList('Asbo, Camion de\nferrailleur, Reaper', { capture: true })), ['Asbo', 'Scrap Truck', 'Reaper']);
+  assert.deepEqual(names(matchList('Sultan\nAdder', { capture: true })), ['Sultan', 'Adder']);
+});
+
+test('capture : lue par le serveur, admins seulement', { skip: spawnSync('tesseract', ['--version']).error && 'tesseract absent' }, async (t) => {
+  const { admin, login } = await boot(t);
+  const lines = ['J’ai besoin de : Asbo, Bison,', 'Calico GTF, Camion de', 'ferrailleur, Reaper.'];
+  const shot = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="260" height="90"><rect width="260" height="90" fill="#1c1c1c"/>${lines.map((l, i) => `<text x="12" y="${26 + i * 22}" font-family="sans-serif" font-size="16" fill="#fff">${l}</text>`).join('')}</svg>`)).png().toBuffer();
+  const r = await admin('POST', '/api/match/capture', shot);
+  assert.equal(r.status, 200); assert.deepEqual(names(r.body), ['Asbo', 'Bison', 'Calico GTF', 'Scrap Truck', 'Reaper']);
+  assert.equal((await (await login('lea'))('POST', '/api/match/capture', shot)).status, 403);
+  assert.equal((await admin('POST', '/api/match/capture', await png(1))).status, 400);
+  assert.equal((await admin('POST', '/api/match/capture', Buffer.from('pas une image du tout'))).status, 400);
+  assert.equal((await admin('POST', '/api/match/capture', {})).status, 400);
 });
 
 test('wiki : la bonne voiture et la bonne vue', () => {

@@ -325,6 +325,7 @@ dialog footer .btn { flex: 1 1 auto; padding: 0 1rem; }
 .photo .row input { flex: 1 1 11rem; }
 .photo .row .btn { flex: 1 1 auto; }
 .photo .row + .row, .photo .error { margin-top: .5rem; }
+.shots { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; } .shots .btn { flex: 1 1 auto; padding: 0 1rem; }
 .paste { list-style: none; padding: 0; }
 .paste li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; padding: .625rem 0; }
 .paste li .btn { justify-self: end; }

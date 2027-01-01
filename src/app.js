@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { openDb } from './db.js';
 import { generatePassword, hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
 import { model, search, matchList, pub, key } from './catalog.js';
+import { readCapture } from './ocr.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
 import { history } from './history.js';
@@ -269,6 +270,12 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return sendPhoto(res, file);
   });
   on('POST', '/api/match', 'admin', ({ body }) => { need(typeof body.text === 'string' && body.text.trim(), 'Colle au moins un nom.'); return matchList(body.text.slice(0, 20000)); });
+  on('POST', '/api/match/capture', 'admin', async ({ raw }) => {
+    need(raw?.length, 'Choisis une capture.');
+    const found = matchList((await readCapture(raw)).slice(0, 20000), { capture: true });
+    need(found.length, 'Aucun nom lu dans cette capture. Cadre-la sur la liste et réessaie.');
+    return found;
+  });
   on('POST', '/api/vehicles', 'admin', ({ body }) => {
     const items = body.items; need(Array.isArray(items) && items.length && items.length <= 200, 'Ajoute entre 1 et 200 véhicules.');
     const { ids, skipped } = tx(() => addVehicles(items));

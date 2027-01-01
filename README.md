@@ -1,6 +1,6 @@
 # Sinners
 
-Liste des véhicules recherchés, partagée avec les PM qui les livrent. Une application Node (seule dépendance : sharp, pour réduire les photos), base SQLite, photos stockées à côté.
+Liste des véhicules recherchés, partagée avec les PM qui les livrent. Une application Node (seule dépendance npm : sharp, pour réduire les photos), base SQLite, photos stockées à côté.
 
 ## Lancer en local
 
@@ -30,6 +30,10 @@ Le conteneur expose `/healthz` et tourne avec l'utilisateur `node`.
 `data/catalog.json` contient les modèles GTA V et l'adresse de leurs vues avant et arrière (gta.wiki, puis documentation FiveM ; le wiki Fandom refuse les serveurs). Le site télécharge chaque adresse une seule fois. Un nom absent du catalogue est cherché en direct sur le wiki. En cas de panne, le site réessaie toutes les 20 minutes.
 
 Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider le nouveau fichier.
+
+## Lire une capture
+
+« + », puis « Liste ou capture » : l'admin colle ou choisit une capture de la liste du jeu, le site en tire les noms et les montre avant l'ajout. La lecture se fait sur le serveur avec Tesseract (installé par le Dockerfile ; en local : `apt install tesseract-ocr tesseract-ocr-fra`). L'image n'est ni gardée, ni envoyée ailleurs. Les noms français du jeu absents du catalogue se déclarent dans `FRENCH` (`src/catalog.js`).
 
 ## Règles
 

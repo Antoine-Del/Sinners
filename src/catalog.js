@@ -8,8 +8,11 @@ const CLASSES = {
 };
 export const key = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 
+// Noms affichés par le jeu en français quand ils diffèrent du catalogue.
+const FRENCH = { scrap: 'Camion de ferrailleur' };
+
 export const catalog = JSON.parse(readFileSync(new URL('../data/catalog.json', import.meta.url), 'utf8')).map((v) => ({
-  ...v, kn: key(v.n), kb: key(v.b + v.n), cls: CLASSES[v.c] || '',
+  ...v, kn: key(v.n), kb: key(v.b + v.n), kf: FRENCH[v.m] ? key(FRENCH[v.m]) : '', cls: CLASSES[v.c] || '',
 }));
 const byModel = new Map(catalog.map((v) => [v.m, v]));
 export const model = (m) => byModel.get(m);
@@ -49,14 +52,14 @@ function distance(a, b, max) {
 /** Score : 0 = exact, plus grand = moins proche, null = sans rapport. */
 function score(v, q) {
   if (v.kn === q) return 0;
-  if (v.m === q) return 0.5;
+  if (v.m === q || v.kf === q) return 0.5;
   if (v.kb === q) return 1;
-  if (v.kn.startsWith(q)) return 2;
+  if (v.kn.startsWith(q) || v.kf.startsWith(q)) return 2;
   if (v.m.startsWith(q)) return 3;
   if (q.length >= 2 && (v.kn.includes(q) || v.kb.includes(q))) return 4;
   if (q.length >= 5) {
     const max = q.length >= 8 ? 2 : 1;
-    const d = Math.min(distance(q, v.kn, max), distance(q, v.m, max));
+    const d = Math.min(distance(q, v.kn, max), distance(q, v.m, max), distance(q, v.kf, max));
     if (d <= max) return 5 + d;
   }
   return null;
@@ -97,11 +100,25 @@ export function parseLine(line) {
   return text;
 }
 
-export function matchList(text) {
+/** Message du jeu : « J'ai besoin de : Asbo, Camion de / ferrailleur, Reaper. ». Les retours à la ligne y coupent les noms. */
+const INTRO = /besoin\s+de\s*:/i;
+const unwrap = (s) => s.replace(/-[ \t]*\n\s*/g, '-').replace(/\s*\n\s*/g, ' ');
+function gameList(text, capture) {
+  if (INTRO.test(text)) {
+    return text.split(new RegExp(INTRO, 'gi')).slice(1).map((s) => {
+      // La liste finit au point, sinon au premier paragraphe : le reste de la capture n'en fait pas partie.
+      const end = /\.[ \t]*(?:\n|$)/.exec(s) || /\S[ \t]*\n[ \t]*\n/.exec(s);
+      return unwrap(end ? s.slice(0, end.index + 1).replace(/\.$/, '') : s.trim());
+    }).join('\n');
+  }
+  return capture && (text.match(/,/g) || []).length > 1 ? unwrap(text.trim()) : text;
+}
+
+export function matchList(text, { capture = false } = {}) {
   const out = [];
-  for (const line of text.split(/[\n,;]+/)) {
+  for (const line of gameList(text, capture).split(/[\n,;]+/)) {
     const p = parseLine(line);
-    if (!p || out.length >= 200) continue;
+    if (!p || out.length >= 200 || (capture && key(p).length < 2)) continue;
     const name = p.slice(0, 80);
     const ranked = rank(key(name) || '?').slice(0, 6);
     const sure = ranked.length > 0 && ranked[0].s <= 1;
