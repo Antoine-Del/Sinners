@@ -15,6 +15,25 @@ const byModel = new Map(catalog.map((v) => [v.m, v]));
 export const model = (m) => byModel.get(m);
 export const pub = (v) => ({ model: v.m, name: v.n, brand: v.b, cls: v.cls });
 
+/** Autres versions acceptées en jeu à la place d'un véhicule : même marque, même début de nom (« Buffalo » et « Buffalo STX »). Sans les véhicules de police. */
+const words = (v) => v.n.toLowerCase().split(/\s+/);
+const extendsName = (long, short) => long.b === short.b && words(short).every((w, i) => w === words(long)[i]);
+const root = (v) => catalog.reduce((r, o) => (words(o).length < words(r).length && extendsName(v, o) ? o : r), v);
+const families = new Map();
+for (const v of catalog) {
+  if (v.c === 'EMERGENCY') { v.versions = []; continue; }
+  const k = `${v.b}|${root(v).kn}`;
+  if (!families.has(k)) families.set(k, []);
+  families.get(k).push(v);
+}
+for (const list of families.values()) {
+  // Un même nom peut couvrir plusieurs modèles : un seul est montré, de préférence pas celui de drift.
+  const byName = new Map();
+  for (const v of list) if (!byName.has(v.n) || byName.get(v.n).m.startsWith('drift')) byName.set(v.n, v);
+  const all = [...byName.values()].sort((a, b) => a.n.localeCompare(b.n));
+  for (const v of list) v.versions = all.filter((o) => o.n !== v.n);
+}
+
 function distance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);

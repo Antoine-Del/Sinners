@@ -293,11 +293,11 @@ function draw() {
   $find.hidden = vehicles.filter((v) => TABS.some(([k]) => inTab(v, k))).length < 8 && !query;
   $find.parentElement.hidden = $tabs.hidden && $find.hidden;
   const q = fold(query.trim());
-  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''}`).includes(q)));
+  const shown = vehicles.filter((v) => inTab(v, tab) && (!q || fold(`${v.brand} ${v.name} ${v.model || ''} ${v.user || ''} ${v.versions.map((o) => o.name).join(' ')}`).includes(q)));
   const els = shown.map((v) => {
     const sig = JSON.stringify(v), old = cards.get(v.id);
     if (old?.sig === sig) return old.el;
-    const el = card(v); cards.set(v.id, { sig, el }); return el;
+    const el = card(v, old?.el.at?.()); cards.set(v.id, { sig, el }); return el;
   });
   if (!els.length) return $grid.replaceChildren(empty(q));
   // Ne touche que ce qui change, pour garder le focus et la position de lecture.
@@ -307,6 +307,8 @@ function draw() {
     els.forEach((el, i) => { if ($grid.children[i] !== el) $grid.insertBefore(el, $grid.children[i] || null); });
   };
   if (drawnTab === tab && !typing) fx.slide(els, place); else place();
+  // Une carte remise à l'écran perd son défilement : on la replace sur la version affichée.
+  fresh.forEach((el) => el.sync?.());
   drawnTab = tab;
   if (!typing) fresh.forEach(fx.arrive);
 }
@@ -351,28 +353,67 @@ function menu(v, more) {
   d.append(h('div.menu', more.map(([label, name]) => button(label, '', go(name))),
     isAdmin() && button('Modifier le véhicule', '', () => { d.close(); editDialog(v); })));
 }
-function card(v) {
+/** La première image est le véhicule demandé. Les suivantes, à faire défiler, sont les autres versions acceptées. */
+function card(v, start = 0) {
   const { main, more } = choices(v);
-  const shots = [['Avant', v.front], ['Arrière', v.rear]].filter(([, f]) => f);
-  const box = h('div.shot'), sides = h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` });
-  const img = ([label, f]) => h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}`, loading: 'lazy', decoding: 'async' });
-  const paint = (i, focus) => {
-    box.replaceChildren(shots.length ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${v.name}`, onclick: () => lightbox(v, shots) }, img(shots[i])) : noPhoto(v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'));
-    if (shots.length > 1) sides.replaceChildren(...shots.map(([label], j) => h('button', { type: 'button', 'aria-pressed': String(i === j), onclick: () => paint(j, true) }, label)));
-    if (focus) sides.children[i].focus({ preventScroll: true });
-  };
-  paint(0);
+  const items = [v, ...v.versions].map((o) => ({ name: o.name, shots: [['Avant', o.front], ['Arrière', o.rear]].filter(([, f]) => f) }));
+  const many = items.length > 1;
+  let at = Math.min(start, items.length - 1), side = 'Avant', goal = null, width = 0;
+  const sides = h('div.sides', { role: 'group', 'aria-label': `Vues de ${v.name}` });
+  const slides = items.map((o) => {
+    const el = h('div.slide');
+    o.paint = () => {
+      const s = o.shots.find(([l]) => l === side) || o.shots[0];
+      el.replaceChildren(s ? h('button.full', { type: 'button', 'aria-label': `Agrandir les photos de ${o.name}`, onclick: () => lightbox(o.name, o.shots) },
+        h('img', { src: `/photos/${s[1]}`, alt: `${o.name}, vue ${s[0].toLowerCase()}`, loading: 'lazy', decoding: 'async' })) : noPhoto(o.name === v.name && v.photos === 'pending' ? 'Recherche des photos…' : 'Pas de photo'));
+    };
+    return el;
+  });
+  if (items.some((o) => o.shots.length > 1)) sides.append(...['Avant', 'Arrière'].map((l) => h('button', { type: 'button', onclick: () => { side = l; items.forEach((o) => o.paint()); show(); } }, l)));
+  const strip = h('div.strip', slides), box = h('div.shot', strip);
   // Le nom technique n'est montré que s'il apprend quelque chose.
   const code = v.model && fold(v.model) !== fold(v.name).replace(/[^a-z0-9]/g, '') ? v.model : '';
-  return h('article.v', { 'data-s': v.status }, box,
+  const about = [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé';
+  // Tous les textes occupent la même place : la carte ne bouge pas quand on fait défiler.
+  const names = items.map((o, i) => h('span', { title: i ? o.name : about }, i ? o.name : about)), count = h('span.count');
+  function show() {
+    names.forEach((el, i) => el.classList.toggle('on', i === at));
+    count.textContent = `${at + 1}/${items.length}`;
+    slides.forEach((el, i) => { const b = el.querySelector('button'); if (b) b.tabIndex = i === at ? 0 : -1; });
+    sides.style.visibility = items[at].shots.length > 1 ? '' : 'hidden';
+    [...sides.children].forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === side)));
+  }
+  const go = (step) => () => {
+    at = goal = (at + step + items.length) % items.length; show();
+    strip.scrollTo({ left: at * strip.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  if (many) {
+    strip.addEventListener('scroll', () => {
+      if (!strip.clientWidth) return;
+      // Fenêtre redimensionnée : on reste sur la même version.
+      if (strip.clientWidth !== width) return el.sync();
+      const i = Math.round(strip.scrollLeft / strip.clientWidth);
+      // Pendant le trajet lancé par une flèche, les images traversées ne comptent pas.
+      if (goal !== null) { if (i === goal) goal = null; return; }
+      if (i !== at && items[i]) { at = i; show(); }
+    }, { passive: true });
+    for (const e of ['pointerdown', 'wheel']) strip.addEventListener(e, () => { goal = null; }, { passive: true });
+  }
+  items.forEach((o) => o.paint()); show();
+  const arrow = (label, step, cls) => h(`button${cls}`, { type: 'button', 'aria-label': `${label} de ${v.name}`, onclick: go(step) }, icon('next'));
+  const el = h('article.v', { 'data-s': v.status }, box,
     h('div.head', h('h3', { title: v.name }, v.name), sides,
       (more.length || isAdmin()) && h('button.btn.icon', { type: 'button', 'aria-label': `Autres actions pour ${v.name}`, onclick: () => menu(v, more) }, icon('more'))),
-    h('p.info', [v.brand, v.cls, code].filter(Boolean).join(' · ') || 'Véhicule moddé'),
+    many ? h('div.info.versions', h('p.names', { 'aria-live': 'polite' }, names), h('div.flip', { role: 'group', 'aria-label': `Versions acceptées pour ${v.name}` }, arrow('Version précédente', -1, '.back'), count, arrow('Version suivante', 1, ''))) : h('p.info', about),
     v.status !== 'todo' && h('p.state', icon(`s-${v.status}`, 's'), stateText(v)),
     main && button(main[0], main[2], act(v, main[1])));
+  el.at = () => at;
+  if (many) new ResizeObserver(() => el.sync()).observe(strip);
+  el.sync = () => { if (many) { goal = null; width = strip.clientWidth; strip.scrollLeft = at * strip.clientWidth; } };
+  return el;
 }
-function lightbox(v, shots) {
-  dialog(v.name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${v.name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
+function lightbox(name, shots) {
+  dialog(name, '.wide').append(h('div.big', shots.map(([label, f]) => h('figure', h('img', { src: `/photos/${f}`, alt: `${name}, vue ${label.toLowerCase()}` }), h('figcaption', label)))));
 }
 
 // ---------- ajout ----------

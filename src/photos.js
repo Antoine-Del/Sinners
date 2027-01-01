@@ -139,9 +139,36 @@ export function photoStore(db, dir, { onChange = () => {}, source = fetchSource,
     onChange();
   }
 
+  const have = (urls) => { for (const u of urls) { const f = u && known.get(u)?.file; if (f) return f; } return null; };
+  /** Versions acceptées à la place d'un modèle, avec leurs photos. Une version n'est montrée qu'une fois ses photos cherchées. */
+  const searched = new Set();
+  const versions = (c) => c.versions.map((o) => ({ m: o.m, name: o.n, front: have([o.f, o.d]), rear: have([o.r]) }))
+    .filter((o) => searched.has(o.m) || (o.front && o.rear)).map(({ m, ...o }) => o);
+  let later = Promise.resolve();
+  /** Cherche ces photos en arrière-plan, après celles des véhicules demandés. */
+  function queueVersions(m) {
+    const todo = (model(m)?.versions || []).filter((o) => !searched.has(o.m));
+    if (!todo.length) return;
+    later = later.then(async () => {
+      let news = false;
+      for (const o of todo) {
+        if (searched.has(o.m)) continue;
+        await chain;
+        const f = await first([o.f, o.d]), r = await first([o.r]);
+        // Après une panne passagère, la recherche reprend au prochain passage.
+        if (!f.retry && !r.retry) searched.add(o.m);
+        news = true;
+      }
+      if (news) onChange();
+    }).catch((e) => console.error('versions', m, e.message));
+  }
+
   let chain = Promise.resolve();
   const queue = (id) => { chain = chain.then(() => fill(id)).catch((e) => console.error('photo', id, e.message)); return chain; };
-  const resume = () => { for (const { id } of db.prepare("SELECT id FROM vehicles WHERE photos = 'pending'").all()) queue(id); };
+  const resume = () => {
+    for (const { id } of db.prepare("SELECT id FROM vehicles WHERE photos = 'pending'").all()) queue(id);
+    for (const { model: m } of db.prepare("SELECT DISTINCT model FROM vehicles WHERE status = 'todo' AND model IS NOT NULL").all()) queueVersions(m);
+  };
 
-  return { root, save, thumb, queue, resume, idle: () => chain, link: async (url) => save(await fetchLink(url, { allowPrivate })) };
+  return { root, save, thumb, queue, queueVersions, versions, resume, idle: () => chain, idleVersions: () => later, link: async (url) => save(await fetchLink(url, { allowPrivate })) };
 }

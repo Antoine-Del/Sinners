@@ -93,7 +93,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const seen = (me) => (me.role === 'admin' ? '1' : receives(me) ? `(v.status IN ('todo', 'delivered') OR v.user_id = ${+me.id})` : shut(me) ? '0' : "v.status = 'todo'");
   const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt, v.settle_at AS settleAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id WHERE ${seen(me)} ORDER BY v.created_at DESC, v.id DESC`)
-    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });
+    .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '', versions: c && v.status === 'todo' ? photos.versions(c) : [] }; });
 
   // ---------- changements de statut ----------
   const move = (id, from, set, args, conflict) => {
@@ -239,7 +239,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   on('POST', '/api/vehicles', 'admin', ({ body }) => {
     const items = body.items; need(Array.isArray(items) && items.length && items.length <= 200, 'Ajoute entre 1 et 200 véhicules.');
     const ids = tx(() => items.map((i) => addVehicle(i || {})));
-    bump(); ids.forEach((id) => { photos.queue(id); });
+    bump(); ids.forEach((id) => { photos.queue(id); }); items.forEach((i) => { if (i?.model) photos.queueVersions(i.model); });
     return { ids };
   });
   on('PATCH', '/api/vehicles/:id', 'admin', ({ params: [id], body }) => {

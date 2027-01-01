@@ -507,3 +507,22 @@ test('historique : qui a changé quoi, pour le super admin seulement', async (t)
   assert.deepEqual([page.rows.length, page.more, rest.rows.length, rest.more], [50, true, 13, false]);
   assert.equal((await admin('GET', '/api/history?area=autre')).status, 400);
 });
+
+test('versions : photos des modèles acceptés, téléchargées une seule fois', async (t) => {
+  const { app, admin, login, list, fetched } = await boot(t);
+  const ids = (await admin('POST', '/api/vehicles', { items: [{ model: 'zion' }, { model: 'buffalo' }, { model: 'buffalo4' }, { model: 'adder' }, { model: 'polbuffalo' }, { name: 'Moddée' }] })).body.ids;
+  await app.photos.idle(); await app.photos.idleVersions();
+  const by = Object.fromEntries((await list(await login('Lea'))).map((v) => [v.name, v.versions]));
+  const names = (n) => by[n].map((o) => o.name);
+  assert.deepEqual(names('Zion'), ['Zion Cabrio', 'Zion Classic']);
+  assert.deepEqual(names('Buffalo'), ['Buffalo EVX', 'Buffalo S', 'Buffalo STX']);
+  assert.deepEqual(names('Buffalo STX'), ['Buffalo', 'Buffalo EVX', 'Buffalo S']);
+  for (const n of ['Adder', 'Buffalo Cruiser', 'Moddée']) assert.deepEqual(names(n), [], n);
+  for (const o of by.Zion) assert.match(`${o.front} ${o.rear}`, /^[a-f0-9]{32}\.webp [a-f0-9]{32}\.webp$/);
+  assert.equal(new Set(fetched).size, fetched.length);
+  const before = fetched.length;
+  app.photos.resume(); await app.photos.idle(); await app.photos.idleVersions();
+  assert.equal(fetched.length, before);
+  await admin('POST', `/api/vehicles/${ids[0]}/found`);
+  assert.deepEqual((await list()).find((v) => v.name === 'Zion').versions, []);
+});
