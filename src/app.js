@@ -8,6 +8,7 @@ import { hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter }
 import { model, search, matchList, pub } from './catalog.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
+import { history } from './history.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
 
 const PUBLIC = new URL('../public/', import.meta.url).pathname;
@@ -39,7 +40,13 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
-  const tx = (fn) => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+  // Appelée dans une transaction déjà ouverte, elle en fait simplement partie.
+  let inTx = false;
+  const tx = (fn) => {
+    if (inTx) return fn();
+    db.exec('BEGIN IMMEDIATE'); inTx = true;
+    try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { inTx = false; }
+  };
 
   if (!one('SELECT 1 FROM users') && admin?.name && admin?.password) {
     run('INSERT INTO users (name, role, super, hash, created_at) VALUES (?,?,1,?,?)', admin.name, 'admin', await hashPassword(admin.password), Date.now());
@@ -57,6 +64,11 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   // Change dès qu'un fichier de l'interface change : les pages ouvertes proposent alors de recharger.
   const build = createHash('sha1').update([...files, ...adminFiles].map(([p, f]) => p + f.etag).sort().join()).digest('hex').slice(0, 12);
   files.set('/version.json', { body: Buffer.from(JSON.stringify({ version: build })), type: 'application/json', etag: `"${build}"` });
+
+  // ---------- routes ----------
+  const routes = [];
+  const on = (method, path, level, fn) => routes.push({ method, re: new RegExp(`^${path.replace(/:id/g, '(\\d+)').replace(/:side/g, '(front|rear)').replace(/:word/g, '([a-z0-9_-]+)')}$`), level, fn });
+  const { log, logChanges } = history({ on, need, all, run });
 
   // ---------- validation ----------
   const text = (v, label, max = 80) => { const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''; need(s, `${label} est vide.`); need(s.length <= max, `${label} est trop long (${max} caractères maximum).`); return s; };
@@ -132,17 +144,17 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     }) },
   };
 
+  const nameOf = (id) => (id ? one('SELECT name FROM users WHERE id = ?', id)?.name ?? null : null);
+  // finder : au nom de qui est le véhicule. Ce n'est pas toujours le compte connecté (trouvailles passées à Sinners).
+  const logVehicle = (me, action, v) => log(me, 'vehicle', action, v.name, { finder: nameOf(v.user_id), wasPaid: v.paid_at !== null });
+
   // L'heure est en base : un redémarrage ne fait rien perdre.
   const settle = () => {
     const due = all("SELECT * FROM vehicles WHERE status = 'delivered' AND settle_at <= ?", Date.now());
     if (!due.length) return;
-    tx(() => due.forEach((v) => { move(v.id, { sql: "status = 'delivered'" }, "status = 'validated', paid_at = ?", [Date.now()], 'Déjà classé.'); count(v); }));
+    tx(() => due.forEach((v) => { move(v.id, { sql: "status = 'delivered'" }, "status = 'validated', paid_at = ?", [Date.now()], 'Déjà classé.'); count(v); logVehicle(null, 'settle', v); }));
     bump();
   };
-
-  // ---------- routes ----------
-  const routes = [];
-  const on = (method, path, level, fn) => routes.push({ method, re: new RegExp(`^${path.replace(/:id/g, '(\\d+)').replace(/:side/g, '(front|rear)').replace(/:word/g, '([a-z0-9_-]+)')}$`), level, fn });
 
   on('POST', '/api/login', 'none', async ({ body, ip, res }) => {
     const name = typeof body.name === 'string' ? body.name.trim() : '', pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
@@ -208,7 +220,12 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     need(a, 'Action inconnue.', 404);
     need(!a.admin || me.role === 'admin', 'Action réservée aux admins.', 403);
     need(!a.receive || receives(me), 'Seuls Sinners et le super admin passent un véhicule en « Reçu ».', 403);
-    a.do(+id, me); bump();
+    tx(() => {
+      const before = one('SELECT * FROM vehicles WHERE id = ?', +id);
+      a.do(+id, me);
+      logVehicle(me, name, name === 'found' ? vehicle(+id) : before);
+    });
+    bump();
     return {};
   });
 
@@ -235,10 +252,13 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     bump(); photos.queue(v.id);
     return {};
   });
-  on('DELETE', '/api/vehicles/:id', 'admin', ({ params: [id] }) => {
-    vehicle(+id);
+  on('DELETE', '/api/vehicles/:id', 'admin', ({ params: [id], me }) => {
+    const v = vehicle(+id);
     // Le PM perdrait sa trace de ce qu'on lui doit.
-    need(run("DELETE FROM vehicles WHERE id = ? AND NOT (status = 'validated' AND paid_at IS NULL)", +id).changes === 1, 'Ce véhicule est à payer. Marque-le payé ou remets-le à trouver avant de le supprimer.', 409);
+    tx(() => {
+      need(run("DELETE FROM vehicles WHERE id = ? AND NOT (status = 'validated' AND paid_at IS NULL)", +id).changes === 1, 'Ce véhicule est à payer. Marque-le payé ou remets-le à trouver avant de le supprimer.', 409);
+      logVehicle(me, 'delete', v);
+    });
     bump();
     return {};
   });
@@ -318,8 +338,8 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     return {};
   });
   on('DELETE', '/api/parts/:id', 'admin', ({ params: [id] }) => { need(run('DELETE FROM parts WHERE id = ?', +id).changes === 1, 'Cette pièce n’existe plus.', 404); return {}; });
-  const st = stock({ db, on, need, text, one, all, run, tx });
-  debts({ on, need, text, one, all, run });
+  const st = stock({ db, on, need, text, one, all, run, tx, log, logChanges });
+  debts({ on, need, text, one, all, run, tx, log, logChanges });
   st.seed(stockSeed); st.seedIcons(stockIcons);
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res, me }) => {
     need(me.role === 'admin' || one(`SELECT 1 FROM vehicles v WHERE (v.front = ? OR v.rear = ?) AND ${seen(me)}`, f, f), 'Photo introuvable.', 404);

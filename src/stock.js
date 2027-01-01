@@ -4,7 +4,7 @@ const MAX_QTY = 9_999_999, MAX_CASH = 999_999_999;
 
 const ICONS = ['box', 'sprig', 'leaf', 'pill', 'cloud', 'gem', 'cash', 'gun', 'ammo', 'bottle', 'key', 'tool'];
 
-export function stock({ db, on, need, text, one, all, run, tx }) {
+export function stock({ db, on, need, text, one, all, run, tx, log, logChanges }) {
   const whole = (v, label, max) => { need(Number.isInteger(v) && v >= 0 && v <= max, `${label} doit être un nombre entier entre 0 et ${max.toLocaleString('fr-FR')}.`); return v; };
   const maybe = (v, label) => (v === null || v === undefined ? null : whole(v, label, MAX_CASH));
   const place = (id) => { const p = one('SELECT * FROM stock_places WHERE id = ?', id); need(p, 'Cet appartement n’existe plus.', 404); return p; };
@@ -32,6 +32,7 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
   const addPlace = (b) => Number(run('INSERT INTO stock_places (name, cash_max) VALUES (?,?)', placeName(b.name), maybe(b.max, 'Le plafond')).lastInsertRowid);
   const setLine = (p, unit, reserve, qty) => run('INSERT INTO stock_lines (place_id, unit_id, reserve, qty) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty', p, unit, reserve, qty);
 
+  const apart = (reserve) => (reserve ? ' (réserve)' : '');
   /** Ajouter (n peut être négatif) ou fixer une valeur, jamais sous zéro. */
   function next(now, change, label, max) {
     need(change && Number.isInteger(change.n) && ['add', 'set'].includes(change.op), 'Écris un nombre entier.');
@@ -60,27 +61,50 @@ export function stock({ db, on, need, text, one, all, run, tx }) {
     });
     return {};
   });
-  on('DELETE', '/api/stock/items/:id', 'super', ({ params: [id] }) => { need(run('DELETE FROM stock_items WHERE id = ?', +id).changes === 1, 'Cet item n’existe plus.', 404); return {}; });
+  on('DELETE', '/api/stock/items/:id', 'super', ({ params: [id], me }) => {
+    tx(() => {
+      const i = one('SELECT name FROM stock_items WHERE id = ?', +id); need(i, 'Cet item n’existe plus.', 404);
+      const lost = all('SELECT p.name AS place, u.name AS unit, l.reserve, l.qty FROM stock_lines l JOIN stock_units u ON u.id = l.unit_id JOIN stock_places p ON p.id = l.place_id WHERE u.item_id = ? AND l.qty > 0 ORDER BY p.name COLLATE NOCASE, u.pos, l.reserve', +id);
+      run('DELETE FROM stock_items WHERE id = ?', +id);
+      log(me, 'stock', 'delete-item', i.name, { changes: lost.map((l) => ({ label: `${l.place}, ${l.unit}${apart(l.reserve)}`, from: l.qty, to: 0 })) });
+    });
+    return {};
+  });
   on('POST', '/api/stock/places', 'super', ({ body }) => ({ id: addPlace(body) }));
   on('PATCH', '/api/stock/places/:id', 'super', ({ params: [id], body }) => {
     place(+id);
     run('UPDATE stock_places SET name = ?, cash_max = ? WHERE id = ?', placeName(body.name, +id), maybe(body.max, 'Le plafond'), +id);
     return {};
   });
-  on('DELETE', '/api/stock/places/:id', 'super', ({ params: [id] }) => { place(+id); run('DELETE FROM stock_places WHERE id = ?', +id); return {}; });
+  on('DELETE', '/api/stock/places/:id', 'super', ({ params: [id], me }) => {
+    tx(() => {
+      const p = place(+id);
+      const lost = all('SELECT i.name AS item, u.name AS unit, l.reserve, l.qty FROM stock_lines l JOIN stock_units u ON u.id = l.unit_id JOIN stock_items i ON i.id = u.item_id WHERE l.place_id = ? AND l.qty > 0 ORDER BY i.id, u.pos, l.reserve', p.id);
+      run('DELETE FROM stock_places WHERE id = ?', p.id);
+      log(me, 'stock', 'delete-place', p.name, { changes: [...(p.cash ? [{ label: 'Argent', from: p.cash, to: 0, cash: true }] : []), ...lost.map((l) => ({ label: `${l.item}, ${l.unit}${apart(l.reserve)}`, from: l.qty, to: 0 }))] });
+    });
+    return {};
+  });
   // Tout passe ou rien ne passe.
-  on('POST', '/api/stock/places/:id/move', 'admin', ({ params: [id], body }) => {
+  on('POST', '/api/stock/places/:id/move', 'admin', ({ params: [id], body, me }) => {
     const lines = body.lines ?? [];
     need(Array.isArray(lines) && lines.length <= 500, 'Requête illisible.');
     tx(() => {
-      const p = place(+id);
-      if (body.cash) run('UPDATE stock_places SET cash = ? WHERE id = ?', next(p.cash, body.cash, 'Argent', MAX_CASH), p.id);
+      const p = place(+id), changes = [];
+      if (body.cash) {
+        const to = next(p.cash, body.cash, 'Argent', MAX_CASH);
+        run('UPDATE stock_places SET cash = ? WHERE id = ?', to, p.id);
+        changes.push({ label: 'Argent', from: p.cash, to, cash: true });
+      }
       for (const l of lines) {
         const u = Number.isInteger(l?.unit) && one('SELECT u.id, u.name, i.name AS item FROM stock_units u JOIN stock_items i ON i.id = u.item_id WHERE u.id = ?', l.unit);
         need(u, 'Cette étape n’existe plus.', 404);
         const r = l.reserve ? 1 : 0, now = one('SELECT qty FROM stock_lines WHERE place_id = ? AND unit_id = ? AND reserve = ?', p.id, u.id, r)?.qty ?? 0;
-        setLine(p.id, u.id, r, next(now, l, `${u.item}, ${u.name}`, MAX_QTY));
+        const to = next(now, l, `${u.item}, ${u.name}`, MAX_QTY);
+        setLine(p.id, u.id, r, to);
+        changes.push({ label: `${u.item}, ${u.name}${apart(r)}`, from: now, to });
       }
+      logChanges(me, 'stock', 'move', p.name, changes);
     });
     return {};
   });

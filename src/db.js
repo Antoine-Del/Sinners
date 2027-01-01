@@ -98,6 +98,15 @@ export function openDb(dir) {
       settled_at INTEGER,
       settled_by TEXT
     );
+    CREATE TABLE IF NOT EXISTS history (
+      id INTEGER PRIMARY KEY,
+      at INTEGER NOT NULL,
+      who TEXT,
+      area TEXT NOT NULL,
+      action TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      info TEXT NOT NULL
+    );
   `);
   // Le super admin est le premier compte admin créé. Lui seul nomme et retire les admins.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'super')) {
