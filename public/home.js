@@ -8,7 +8,7 @@ const STAFF = [
   ] },
   { id: 'sieste', w: 810, h: 1080, role: 'Le dormeur', alt: 'Un homme affalé sur une table, entre le ketchup et la moutarde. Un membre du club se tient derrière lui.', lines: [
     '« Je ferme les yeux deux minutes. » C’était mardi.',
-    'Il devait livrer à 14 h. Son chef vient aux nouvelles.',
+    'Il devait livrer à 14\u00a0h. Son chef vient aux nouvelles.',
     'Il a fini la réunion avant tout le monde.',
     'Ni ketchup ni moutarde. Il est très bien nature.',
   ] },
