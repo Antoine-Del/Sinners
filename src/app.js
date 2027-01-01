@@ -88,9 +88,9 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   // Liste fermée : rien à trouver pour les PM. Les admins et le compte du groupe gardent tout.
   const closed = () => !!one("SELECT value FROM settings WHERE key = 'closed'")?.value;
   const shut = (me) => me.role !== 'admin' && !receives(me) && closed();
-  // Un PM ne reçoit que les véhicules à trouver et ceux que son compte a trouvés.
-  // Le compte Sinners, s'il est PM, reçoit aussi les trouvailles qu'il doit passer en « Reçu ».
-  const seen = (me) => (me.role === 'admin' ? '1' : `(${shut(me) ? '' : "v.status = 'todo' OR "}v.user_id = ${+me.id}${receives(me) ? " OR v.status = 'delivered'" : ''})`);
+  // Un PM ne reçoit que les véhicules à trouver, même pas ceux qu'il a trouvés.
+  // Le compte Sinners, s'il est PM, reçoit aussi ses trouvailles et celles qu'il doit passer en « Reçu ».
+  const seen = (me) => (me.role === 'admin' ? '1' : receives(me) ? `(v.status IN ('todo', 'delivered') OR v.user_id = ${+me.id})` : shut(me) ? '0' : "v.status = 'todo'");
   const listVehicles = (me) => all(`SELECT v.id, v.model, v.name, CASE WHEN v.paid_at IS NULL THEN v.status ELSE 'paid' END AS status, v.user_id AS userId, u.name AS user, v.front, v.rear, v.photos, v.changed_at AS changedAt, v.settle_at AS settleAt
     FROM vehicles v LEFT JOIN users u ON u.id = v.user_id WHERE ${seen(me)} ORDER BY v.created_at DESC, v.id DESC`)
     .map((v) => { const c = v.model && model(v.model); return { ...v, brand: c?.b || '', cls: c?.cls || '' }; });

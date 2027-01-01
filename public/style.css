@@ -127,7 +127,7 @@ main:not(.login) { max-width: 1240px; margin: auto; padding: 1.25rem 1.25rem cal
 .tabs button[aria-pressed=true]::after { transform: none; transform-origin: left; }
 .tabs button:focus-visible { outline-offset: -3px; }
 .tabs button span:not(:empty) { margin-left: .35rem; color: var(--ink-3); font-weight: 400; }
-.find { position: relative; flex: 0 1 15rem; }
+.find { position: relative; flex: 0 1 15rem; margin-left: auto; }
 .find svg { position: absolute; left: 0; top: 11px; color: var(--ink-3); pointer-events: none; }
 .find input { padding: 0 0 0 2rem; min-height: 44px; background: none; border-radius: 0; }
 .find input:focus-visible { outline: none; border-color: transparent transparent var(--accent); }

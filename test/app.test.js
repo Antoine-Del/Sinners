@@ -76,7 +76,7 @@ test('à payer : remis à trouver, il ne compte plus ; pas de suppression avant 
   const act = async (c, a) => assert.equal((await c('POST', `/api/vehicles/${id}/${a}`)).status, 200, a);
   const scores = async () => Object.fromEntries((await admin('GET', '/api/scores')).body.map((u) => [u.name, u.deliveries]));
   await act(lea, 'found'); await act(admin, 'validate'); assert.deepEqual(await scores(), { Lea: 1, Tom: 0 });
-  assert.equal((await admin('DELETE', `/api/vehicles/${id}`)).status, 409); assert.equal((await list(lea))[0].status, 'validated');
+  assert.equal((await admin('DELETE', `/api/vehicles/${id}`)).status, 409); assert.equal((await list())[0].status, 'validated');
   await act(admin, 'reopen'); assert.deepEqual(await scores(), { Lea: 0, Tom: 0 });
   await act(tom, 'found'); await act(admin, 'validate'); assert.deepEqual(await scores(), { Lea: 0, Tom: 1 });
   await act(admin, 'pay');
@@ -408,20 +408,20 @@ test('ardoise : admins seulement, texte libre, réglée puis remise en cours', a
   for (const [m, p] of [['DELETE', ''], ['PATCH', ''], ['POST', '/settle']]) assert.equal((await admin(m, `/api/debts/${id}${p}`, { who: 'x', owed: 'y' })).status, 404);
 });
 
-test('un PM ne voit que les véhicules à trouver et les siens, jamais l’accueil des admins', async (t) => {
+test('un PM ne voit que les véhicules à trouver, jamais l’accueil des admins', async (t) => {
   const { app, admin, login, client, list } = await boot(t), lea = await login('Lea'), tom = await login('Tom');
   const [a, b, c] = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }, { model: 't20' }] })).body.ids;
   await app.photos.idle();
   await lea('POST', `/api/vehicles/${a}/found`); await tom('POST', `/api/vehicles/${b}/found`);
   const ids = async (who) => (await list(who)).map((v) => v.id).sort();
-  const check = async () => { assert.deepEqual(await ids(lea), [a, c]); assert.deepEqual(await ids(tom), [b, c]); assert.deepEqual(await ids(admin), [a, b, c]); };
+  const check = async () => { for (const pm of [lea, tom]) assert.deepEqual(await ids(pm), [c]); assert.deepEqual(await ids(admin), [a, b, c]); };
   await check();
   for (const s of ['validate', 'pay']) { for (const id of [a, b]) assert.equal((await admin('POST', `/api/vehicles/${id}/${s}`)).status, 200); await check(); }
   assert.ok(!JSON.stringify(await list(lea)).includes('Tom'));
   const late = await lea('POST', `/api/vehicles/${b}/found`);
   assert.equal(late.status, 409); assert.ok(!late.body.error.includes('Tom'));
   const photo = Object.fromEntries((await list()).map((v) => [v.id, `/photos/${v.front}`]));
-  assert.deepEqual([(await lea('GET', photo[a])).status, (await lea('GET', photo[c])).status, (await lea('GET', photo[b])).status], [200, 200, 404]);
+  assert.deepEqual([(await lea('GET', photo[a])).status, (await lea('GET', photo[c])).status, (await lea('GET', photo[b])).status], [404, 200, 404]);
   for (const f of ['home.js', 'chercheur.webp', 'sieste.webp', 'star.webp']) {
     assert.deepEqual([(await client()('GET', `/api/accueil/${f}`)).status, (await lea('GET', `/api/accueil/${f}`)).status, (await admin('GET', `/api/accueil/${f}`)).status], [401, 403, 200], f);
     for (const old of [`/${f}`, `/accueil/${f}`, `/private/${f}`]) assert.equal((await lea('GET', old)).status, 404, old);
@@ -451,7 +451,7 @@ test('liste fermée : plus rien à trouver pour les PM, le reste continue', asyn
   const { version } = (await lea('GET', '/api/vehicles')).body;
   assert.equal((await admin('POST', '/api/list', { closed: true })).status, 200);
   const seen = (await lea('GET', `/api/vehicles?v=${version}`)).body;
-  assert.deepEqual([seen.closed, seen.vehicles.map((v) => v.id)], [true, [a]]);
+  assert.deepEqual([seen.closed, seen.vehicles.map((v) => v.id)], [true, []]);
   assert.equal((await lea('POST', `/api/vehicles/${b}/found`)).status, 409);
   assert.equal((await lea('GET', photo)).status, 404);
   for (const who of [admin, chef, sinners]) assert.deepEqual(await ids(who), [a, b, c]);
