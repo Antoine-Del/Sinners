@@ -11,7 +11,7 @@ const isAdmin = () => me.role === 'admin' && !asPm;
 // Le compte du groupe : le serveur note payé ce qu'il trouve.
 const isHouse = () => me.name.toLowerCase() === 'sinners';
 const isBoss = () => isAdmin() && !!me.super;
-function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main.' : 'Retour à la vue admin.'); }
+function setView(pm) { asPm = pm; sessionStorage.setItem('vue-pm', pm ? '1' : ''); cards = new Map(); if (ADMIN_PAGES.includes(location.hash.slice(1))) history.replaceState(null, '', '#vehicules'); tab = 'todo'; render(); toast(pm ? 'Tu vois le site comme une petite main. Pour revenir, touche la roue.' : 'Retour à la vue admin.'); }
 
 // ---------- outils ----------
 /** h('div.classe', {attributs}, enfants) : le texte passe toujours par textContent. */
@@ -160,7 +160,7 @@ const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', on
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const allowed = (page) => !ADMIN_PAGES.includes(page) || isAdmin();
-/** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo : la barre du bas est déjà pleine. */
+/** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo. */
 async function homeView(main) {
   let page;
   try { page = await import('/api/accueil/home.js'); } catch { location.hash = 'vehicules'; return; }
@@ -168,7 +168,9 @@ async function homeView(main) {
   $toFind = h('a.btn.main', { href: '#vehicules' });
   countToFind(); page.homePage({ h, heading })(main, $toFind); refresh();
 }
-const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView, 'score'], comptes: ['Comptes', usersView, 'users'], reglages: ['Réglages', settingsView, 'settings'] };
+const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView], reglages: ['Réglages', settingsView] };
+// Rangées sous la roue, pas dans la barre.
+const GEAR_PAGES = ['compteur', 'comptes', 'reglages'];
 function render() {
   clearTimeout(timer);
   const link = location.hash.match(/^#mdp=([\w-]+)$/);
@@ -176,26 +178,36 @@ function render() {
   if (!me) return loginView();
   let page = location.hash.slice(1);
   if (!Object.hasOwn(pages, page) || !allowed(page)) page = isAdmin() ? '' : 'vehicules';
-  const links = Object.entries(pages).filter(([k]) => k && allowed(k));
+  const links = Object.entries(pages).filter(([k]) => k && allowed(k) && !GEAR_PAGES.includes(k));
   const main = h('main');
   $app.replaceChildren(h('header.top', isAdmin() ? h('a.brand', { href: '#', 'aria-label': 'Sinners, accueil', 'aria-current': page ? null : 'page' }, mark()) : h('span.brand', mark()),
     links.length > 1 && h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
-    me.role === 'admin' && h('button.btn.view', { type: 'button', 'aria-pressed': String(asPm), onclick: () => setView(!asPm) }, asPm ? 'Vue admin' : 'Vue Petite Main'),
-    h('button.btn.icon', { type: 'button', 'aria-label': `Mon compte (${me.name})`, onclick: accountDialog }, icon('user'))), main);
+    h('button.btn.icon', { type: 'button', 'aria-label': `Menu (${me.name})`, 'aria-haspopup': 'dialog', 'data-on': GEAR_PAGES.includes(page), onclick: () => gearMenu(page) }, icon('gear'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
   fx.embers(0);
 }
-function accountDialog() {
-  const d = dialog(me.name);
+/** Menu de la roue : un PM n'y trouve que l'apparence, son mot de passe et la déconnexion. */
+function gearMenu(page) {
+  const d = dialog(me.name, '.gear');
   const look = h('div.choice', { role: 'group', 'aria-label': 'Apparence' }, [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(theme.get() === k), onclick: (e) => { theme.set(k); [...look.children].forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label)));
-  d.append(h('p.muted.lab', 'Apparence'), look);
+  d.append(...[
+    me.role === 'admin' && h('nav.links', { 'aria-label': 'Administration' },
+      GEAR_PAGES.filter(allowed).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
+      h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
+    h('p.muted.lab', 'Apparence'), look,
+    h('div.links', h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
+      h('button', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); }) }, 'Se déconnecter')),
+  ].filter(Boolean));
+}
+function passwordDialog() {
+  const d = dialog('Mot de passe');
   const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true }), next = h('input', { type: 'password', autocomplete: 'new-password', minLength: 8, required: true });
   const err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Changer le mot de passe');
   d.append(h('form', { onsubmit: (e) => { e.preventDefault(); busy(go, async () => { await api('POST', '/api/password', { current: cur.value, next: next.value }); d.close(); toast('Mot de passe changé.'); }, err); } },
     h('input', { type: 'text', autocomplete: 'username', value: me.name, hidden: true }),
     field('Mot de passe actuel', cur), field('Nouveau mot de passe', next, '8 caractères minimum.'), err,
-    h('footer', button('Se déconnecter', '', (e) => busy(e.currentTarget, async () => { await api('POST', '/api/logout'); d.close(); me = null; vehicles = null; render(); })), go)));
+    h('footer', go)));
 }
 
 // ---------- liste ----------
