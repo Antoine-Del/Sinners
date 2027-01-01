@@ -210,7 +210,14 @@ summary::before { content: '+'; width: 1.25rem; } details[open] summary::before 
 .signs { grid-area: keys; display: flex; } .signs button { width: 44px; height: 52px; border: 0; border-radius: var(--r-s); background: none; font-size: 1.375rem; color: var(--ink-2); }
 .signs button:hover { color: var(--ink); } .signs button[aria-pressed=true] { background: var(--on); color: var(--on-ink); }
 @media (max-width: 799px) { .sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .sum { font-size: 2.25rem; } .totals button { grid-template-columns: 7.75rem minmax(0, 1fr); } .totals b, .place h3 { font-size: 1.5rem; } }
-@media (min-width: 800px) and (max-width: 959px) { .nav a { padding: 0 .5rem; } }
+@media (min-width: 800px) and (max-width: 999px) { .nav a { padding: 0 .5rem; } }
+@media (min-width: 800px) and (max-width: 879px) { .top .word { display: none; } }
+/* Ardoise */
+.debts { list-style: none; padding: 0; } .debts li { padding-top: 1.25rem; } .debts li + li { margin-top: 1.75rem; }
+.debts h3 { font: 700 1.625rem/1 Barlow, 'Arial Narrow', sans-serif; text-transform: uppercase; overflow-wrap: anywhere; }
+.debts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem 1.5rem; margin: .875rem 0 .75rem; }
+.debts dt { color: var(--ink-2); font-size: .9375rem; } .debts dd { font-weight: 600; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
+.debts p { font-size: .875rem; } .debts .acts { display: flex; gap: .75rem; margin-top: 1rem; } .debts .acts .btn { flex: 1 1 0; }
 /* Réglages */
 .section { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .section p { font-size: .9375rem; margin-top: .3rem; }

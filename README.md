@@ -40,3 +40,4 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Réglages (admins) : types de pièces et prix de rachat de chacune, en dollars entiers. Les PM ne les voient pas.
 - Supprimer un véhicule ou le remettre à trouver ne retire pas les livraisons déjà validées.
 - Stock (tous les comptes voient et modifient les quantités) : des appartements, avec leur argent et leur plafond, et des items découpés en étapes. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Items, étapes, prix de vente et appartements se gèrent dans Réglages, par le super admin seulement (vérifié par le serveur).
+- Ardoise (admins seulement, vérifié par le serveur) : ce qu'on doit à quelqu'un et ce qu'il nous doit, en texte libre (« 50.000$ », « 2 Uzi »). Une ardoise réglée passe dans « Réglées » et peut être remise en cours.
