@@ -5,7 +5,7 @@ import { join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { openDb } from './db.js';
 import { generatePassword, hashPassword, checkPassword, fakeCheck, sessions, resetLinks, limiter } from './auth.js';
-import { model, search, matchList, pub } from './catalog.js';
+import { model, search, matchList, pub, key } from './catalog.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
 import { history } from './history.js';
@@ -86,12 +86,24 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   const account = (v) => { const s = text(v, 'L’identifiant', 30); need(/^[\p{L}\p{N} ._-]+$/u.test(s), 'L’identifiant ne peut contenir que des lettres, chiffres, espaces, points et tirets.'); return s; };
   const vehicle = (id) => { const v = one('SELECT * FROM vehicles WHERE id = ?', id); need(v, 'Ce véhicule n’existe plus.', 404); return v; };
 
-  function addVehicle(b) {
-    const c = b.model ? model(b.model) : null;
-    need(!b.model || c, 'Ce modèle est inconnu.');
-    const now = Date.now();
-    const r = run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', c?.m ?? null, c ? c.n : text(b.name, 'Le nom'), now, now);
-    return Number(r.lastInsertRowid);
+  // Même modèle, ou même nom si l'un des deux n'est pas au catalogue : deux modèles du catalogue peuvent porter le même nom (« Baller »).
+  const nameKey = (s) => key(s) || s.toLowerCase();
+  const same = (a, b) => (a.model && b.model ? a.model === b.model : nameKey(a.name) === nameKey(b.name));
+  /** Ajoute les véhicules, sauf ceux encore à trouver ou trouvés. Une fois reçu ou payé, un véhicule peut être redemandé. */
+  function addVehicles(items) {
+    const present = all("SELECT model, name, status FROM vehicles WHERE status IN ('todo', 'delivered')"), ids = [], skipped = [];
+    for (const b of items) {
+      const c = b?.model ? model(b.model) : null;
+      need(!b?.model || c, 'Ce modèle est inconnu.');
+      const v = { model: c?.m ?? null, name: c ? c.n : text(b?.name, 'Le nom'), status: 'todo' }, dup = present.find((p) => same(p, v));
+      if (dup) { skipped.push(dup); continue; }
+      const now = Date.now();
+      ids.push(Number(run('INSERT INTO vehicles (model, name, created_at, changed_at) VALUES (?,?,?,?)', v.model, v.name, now, now).lastInsertRowid));
+      present.push(v);
+    }
+    const names = [...new Set(skipped.map((v) => v.name))];
+    need(ids.length, names.length > 1 ? 'Tous ces véhicules sont déjà dans la liste.' : `${names[0]} est déjà dans la liste${skipped[0]?.status === 'delivered' ? ', dans « Trouvé »' : ''}.`, 409);
+    return { ids, skipped: names };
   }
   // Liste fermée : rien à trouver pour les PM. Les admins et le compte du groupe gardent tout.
   const closed = () => !!one("SELECT value FROM settings WHERE key = 'closed'")?.value;
@@ -260,9 +272,9 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   on('POST', '/api/match', 'admin', ({ body }) => { need(typeof body.text === 'string' && body.text.trim(), 'Colle au moins un nom.'); return matchList(body.text.slice(0, 20000)); });
   on('POST', '/api/vehicles', 'admin', ({ body }) => {
     const items = body.items; need(Array.isArray(items) && items.length && items.length <= 200, 'Ajoute entre 1 et 200 véhicules.');
-    const ids = tx(() => items.map((i) => addVehicle(i || {})));
+    const { ids, skipped } = tx(() => addVehicles(items));
     bump(); ids.forEach((id) => { photos.queue(id); }); items.forEach((i) => { if (i?.model) photos.queueVersions(i.model); });
-    return { ids };
+    return { ids, skipped };
   });
   on('PATCH', '/api/vehicles/:id', 'admin', ({ params: [id], body }) => {
     const v = vehicle(+id), name = text(body.name, 'Le nom');
