@@ -192,9 +192,11 @@ async function homeView(main) {
   $toFind = h('a.btn.main', { href: '#vehicules' });
   countToFind(); page.homePage({ h, heading })(main, $toFind); refresh();
 }
-const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], notes: ['Notes', notesView], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView], reglages: ['Réglages', settingsView], historique: ['Historique', historyView] };
+const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], notes: ['Notes', notesView, 'note'], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView], reglages: ['Réglages', settingsView], historique: ['Historique', historyView] };
 // Rangées sous la roue, pas dans la barre.
 const GEAR_PAGES = ['notes', 'compteur', 'comptes', 'reglages', 'historique'];
+// Notes est dans la barre pour le compte Sinners et le super admin, sous la roue pour les autres admins.
+const inGear = (page) => GEAR_PAGES.includes(page) && !(page === 'notes' && receives());
 // Fermées au compte Sinners.
 const NOT_GROUP = ['compteur', 'comptes', 'reglages', 'historique'];
 function render() {
@@ -207,11 +209,11 @@ function render() {
   if (asPm && isGroup()) { asPm = false; sessionStorage.removeItem('vue-pm'); }
   let page = location.hash.slice(1);
   if (!Object.hasOwn(pages, page) || !allowed(page)) page = isAdmin() ? '' : 'vehicules';
-  const links = Object.entries(pages).filter(([k]) => k && allowed(k) && !GEAR_PAGES.includes(k));
+  const links = Object.entries(pages).filter(([k]) => k && allowed(k) && !inGear(k));
   const main = h('main');
   $app.replaceChildren(h('header.top', isAdmin() ? h('a.brand', { href: '#', 'aria-label': 'Sinners, accueil', 'aria-current': page ? null : 'page' }, mark()) : h('span.brand', mark()),
     links.length > 1 && h('nav.nav', { 'aria-label': 'Pages' }, links.map(([k, [label, , ic]]) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null }, icon(ic), label))),
-    h('button.btn.icon', { type: 'button', 'aria-label': `Menu (${me.name})`, 'aria-haspopup': 'dialog', 'data-on': GEAR_PAGES.includes(page), onclick: () => gearMenu(page) }, icon('gear'))), main);
+    h('button.btn.icon', { type: 'button', 'aria-label': `Menu (${me.name})`, 'aria-haspopup': 'dialog', 'data-on': inGear(page), onclick: () => gearMenu(page) }, icon('gear'))), main);
   document.title = page ? `${pages[page][0]} · Sinners` : 'Sinners';
   pages[page][1](main);
   fx.embers(0);
@@ -223,7 +225,7 @@ function gearMenu(page) {
   d.append(...[
     (me.role === 'admin' || isGroup()) && h('nav.links', { 'aria-label': 'Administration' },
       isGroup() && h('button', { type: 'button', onclick: () => { d.close(); newUserDialog(); } }, 'Créer un compte PM'),
-      GEAR_PAGES.filter(allowed).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
+      GEAR_PAGES.filter((k) => inGear(k) && allowed(k)).map((k) => h('a', { href: `#${k}`, 'aria-current': k === page ? 'page' : null, onclick: () => d.close() }, pages[k][0])),
       !isGroup() && h('button', { type: 'button', onclick: () => { d.close(); setView(!asPm); } }, asPm ? 'Revenir à la vue admin' : 'Vue Petite Main')),
     h('p.muted.lab', 'Apparence'), look,
     h('div.links', !isGroup() && h('button', { type: 'button', onclick: () => { d.close(); passwordDialog(); } }, 'Changer le mot de passe'),
