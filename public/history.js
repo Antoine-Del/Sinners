@@ -12,6 +12,7 @@ export function historyPage({ h, api, busy, button, heading, money }) {
       found: `Trouvé${info.finder && info.finder !== who ? `, au nom de ${info.finder}` : ''}`, lost: `Perdu, de nouveau à trouver${was}`,
       refuse: `Remis à trouver${info.finder ? `, trouvé par ${info.finder}` : ''}`, reopen: `Remis à trouver${was}${info.finder ? `, trouvé par ${info.finder}` : ''}`,
       validate: `Reçu, à payer${to}`, unvalidate: 'Réception annulée', pay: `Payé${to}`, unpay: `Paiement${to} annulé`,
+      clear: `${info.names?.length} à trouver, supprimé${info.names?.length > 1 ? 's' : ''} à 6h : ${info.names?.join(', ')}`,
       settle: `Payé automatiquement${to}`, delete: `Supprimé de la liste${info.wasPaid ? ', déjà payé' : ''}` }[action];
     return { 'delete-item': 'Item supprimé', 'delete-place': 'Appartement supprimé', add: 'Ardoise ajoutée', edit: 'Ardoise modifiée', settle: 'Ardoise réglée', unsettle: 'Ardoise remise en cours', delete: 'Ardoise supprimée' }[action];
   }
