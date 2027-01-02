@@ -10,6 +10,7 @@ import { readCapture } from './ocr.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
 import { history } from './history.js';
+import { lastMorning } from './daily.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
 
 const PUBLIC = new URL('../public/', import.meta.url).pathname;
@@ -174,6 +175,22 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     if (!due.length) return;
     tx(() => due.forEach((v) => { move(v.id, { sql: "status = 'delivered'" }, "status = 'validated', paid_at = ?", [Date.now()], 'Déjà classé.'); count(v); logVehicle(null, 'settle', v); }));
     bump();
+  };
+
+  // Chaque matin, ce qui reste à trouver est supprimé. Trouvé et à payer restent : quelqu'un attend son argent.
+  // Le dernier passage est en base : un arrêt à 6h est rattrapé au démarrage, et rien ne part deux fois dans la journée.
+  const clearList = (now = Date.now()) => {
+    const due = lastMorning(now), last = one("SELECT value FROM settings WHERE key = 'cleared_at'")?.value;
+    if (last >= due) return;
+    const gone = tx(() => {
+      run("INSERT INTO settings (key, value) VALUES ('cleared_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", due);
+      // Première mise en route : on attend le prochain matin.
+      if (last === undefined) return [];
+      const old = all("DELETE FROM vehicles WHERE status = 'todo' AND created_at < ? RETURNING name", due);
+      if (old.length) log(null, 'vehicle', 'clear', 'Liste vidée', { names: old.map((v) => v.name) });
+      return old;
+    });
+    if (gone.length) { bump(); console.log(`Liste du matin : ${gone.length} véhicules supprimés.`); }
   };
 
   on('POST', '/api/login', 'none', async ({ body, ip, res }) => {
@@ -482,8 +499,8 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
     const d = run('UPDATE deliveries SET moved_from = user_id, user_id = ? WHERE user_id = ?', group, boss.id).changes;
     if (v || d) console.log(`Passés au nom de Sinners : ${v} véhicules, ${d} points au compteur.`);
   });
-  settle();
-  const timers = [setInterval(photos.resume, 20 * 60_000), setInterval(() => { try { settle(); } catch (e) { console.error('Classement en payé', e); } }, 10_000)];
+  settle(); clearList();
+  const timers = [setInterval(photos.resume, 20 * 60_000), setInterval(() => { try { settle(); } catch (e) { console.error('Classement en payé', e); } try { clearList(); } catch (e) { console.error('Liste du matin', e); } }, 10_000)];
   timers.forEach((t) => t.unref());
-  return { server, db, photos, settle, close: () => { timers.forEach(clearInterval); server.close(); server.closeAllConnections(); } };
+  return { server, db, photos, settle, clearList, close: () => { timers.forEach(clearInterval); server.close(); server.closeAllConnections(); } };
 }

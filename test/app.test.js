@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
+import { lastMorning } from '../src/daily.js';
 import { parseLine, matchList, search } from '../src/catalog.js';
 import { isPublic, fetchLink } from '../src/photos.js';
 import { pickPhotos, photoUrl } from '../src/wiki.js';
@@ -671,4 +672,43 @@ test('mot de passe généré : le PM choisit le sien avant tout le reste, pas le
   // Une base d'avant : les PM déjà là gardent leur mot de passe.
   app.db.exec('ALTER TABLE users DROP COLUMN must_change');
   const db = openDb(dir); assert.equal(db.prepare('SELECT SUM(must_change) AS n FROM users').get().n, 0); db.close();
+});
+
+test('6h de Paris, hiver, été et jours de changement d’heure', () => {
+  for (const [now, due] of [
+    ['2027-01-02T04:59:59Z', '2027-01-01T05:00:00Z'], ['2027-01-02T05:00:00Z', '2027-01-02T05:00:00Z'], ['2027-01-01T23:30:00Z', '2027-01-01T05:00:00Z'],
+    ['2027-07-01T03:59:59Z', '2027-06-30T04:00:00Z'], ['2027-07-01T04:00:00Z', '2027-07-01T04:00:00Z'],
+    ['2027-03-28T04:30:00Z', '2027-03-28T04:00:00Z'], ['2027-03-28T03:30:00Z', '2027-03-27T05:00:00Z'],
+    ['2027-10-31T04:30:00Z', '2027-10-30T04:00:00Z'], ['2027-10-31T05:00:00Z', '2027-10-31T05:00:00Z'],
+  ]) assert.equal(new Date(lastMorning(Date.parse(now))).toISOString(), new Date(due).toISOString(), now);
+});
+
+test('chaque matin : seuls les véhicules à trouver partent, une seule fois', async (t) => {
+  const { app, dir, admin, login, list } = await boot(t);
+  const lea = await login('Lea'), DAY = 86_400_000;
+  const add = async (model) => (await admin('POST', '/api/vehicles', { items: [{ model }] })).body.ids[0];
+  const [todo, found, owed, paid] = [await add('adder'), await add('zentorno'), await add('bison'), await add('asbo')];
+  for (const id of [found, owed, paid]) await lea('POST', `/api/vehicles/${id}/found`);
+  for (const id of [owed, paid]) await admin('POST', `/api/vehicles/${id}/validate`);
+  await admin('POST', `/api/vehicles/${paid}/pay`);
+  const ids = async () => (await list()).map((v) => v.id).sort((a, b) => a - b);
+  // Mise en route : rien ne part avant le prochain matin.
+  app.clearList(); assert.equal((await ids()).length, 4);
+  const v = (await admin('GET', '/api/vehicles')).body.version;
+  const morning = lastMorning(Date.now() + DAY);
+  app.clearList(morning - 1); assert.equal((await ids()).length, 4);
+  app.clearList(morning); assert.deepEqual(await ids(), [found, owed, paid]);
+  assert.notEqual((await admin('GET', '/api/vehicles')).body.version, v);
+  assert.equal((await lea('POST', `/api/vehicles/${todo}/found`)).status, 404);
+  const logs = (await admin('GET', '/api/history?area=vehicle')).body.rows.filter((r) => r.action === 'clear');
+  assert.deepEqual(logs.map((r) => [r.who, r.info.names]), [[null, ['Adder']]]);
+  // Ajouté ou remis à trouver après 6h : reste jusqu'au lendemain.
+  await admin('POST', `/api/vehicles/${found}/refuse`);
+  app.clearList(morning + 60_000); assert.deepEqual(await ids(), [found, owed, paid]);
+  // Site arrêté à 6h : rattrapé au démarrage.
+  app.db.prepare("UPDATE settings SET value = ? WHERE key = 'cleared_at'").run(lastMorning(Date.now()) - DAY);
+  app.db.prepare('UPDATE vehicles SET created_at = ?').run(Date.now() - 2 * DAY);
+  const again = await createApp({ dir, secure: false, photos: { live: async () => ({ front: null, rear: null }) } });
+  t.after(() => { again.close(); again.db.close(); });
+  assert.deepEqual(await ids(), [owed, paid]);
 });
