@@ -59,7 +59,7 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
   function editDialog(p, items, first, done) {
     const d = dialog(p.name, '.place-edit'), err = h('p.error', { role: 'alert' }), go = h('button.btn.main', { type: 'submit' }, 'Enregistrer');
     const row = (key, name, now, change, item) => ({ key, name, now, change, raw: '', item });
-    const parts = [{ id: 0, icon: 'cash', name: 'Argent', rows: [row('cash', 'Argent ($)', p.cash)] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name,
+    const parts = [{ id: 0, icon: 'cash', name: 'Argent', rows: [{ ...row('cash', 'Argent ($)', p.cash), fills: [['Vide', 0], ...(p.max ? [['Max', p.max]] : [])] }] }, ...items.map((i) => ({ id: i.id, icon: i.icon, name: i.name,
       rows: i.units.flatMap((u) => [false, true].map((reserve) => ({ ...row(`${u.id}`, u.name || 'Quantité', (reserve ? p.reserve : p.stock)[u.id] || 0), unit: u.id, simple: !u.name, reserve }))) }))];
     let at = parts.find((x) => x.id === first) || parts[0];
     /** Comme avec le bot : « +10 » ajoute, « -10 » retire, « 10 » remplace. */
@@ -89,7 +89,8 @@ export function stockPages({ h, icon, api, busy, button, plusButton, dialog, fie
         el.focus(); el.setSelectionRange(el.value.length, el.value.length); paint();
       } }, text)));
       const f = field(r.name, el); f.classList.add('move'); f.append(out, keys); paint();
-      return f;
+      // « Vide » et « Max » remplissent la case, l'enregistrement reste à confirmer.
+      return r.fills ? [f, h('div.fills', r.fills.map(([name, n]) => button(name, '', () => { r.raw = el.value = nf(n); paint(); }, { 'aria-label': `${name}, mettre ${money(n)}` })))] : f;
     };
     function show(part) {
       at = part;

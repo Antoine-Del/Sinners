@@ -268,6 +268,7 @@ summary::before { content: '+'; width: 1.25rem; } details[open] summary::before 
 .place-edit .how { margin: 0 0 1.25rem; } .place-edit .how b { color: var(--ink); font-weight: 600; }
 .move { display: grid; grid-template: 'name keys input' auto 'hint keys input' auto / minmax(0, 1fr) auto 7.5rem; align-items: center; column-gap: .5rem; margin-bottom: 1rem; }
 .move label { grid-area: name; align-self: end; margin: 0; } .move .hint { grid-area: hint; align-self: start; margin: 0; } .move input { grid-area: input; }
+.fills { display: flex; gap: .5rem; } .fills .btn { flex: 1; }
 .signs { grid-area: keys; display: flex; } .signs button { width: 44px; height: 52px; border: 0; border-radius: var(--r-s); background: none; font-size: 1.375rem; color: var(--ink-2); }
 .signs button:hover { color: var(--ink); } .signs button[aria-pressed=true] { background: var(--on); color: var(--on-ink); }
 @media (max-width: 799px) { .sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .sum { font-size: 2.25rem; } .totals button { grid-template-columns: 9.25rem minmax(0, 1fr); gap: 0 .75rem; } .totals b { font-size: 1.2rem; } .place h3 { font-size: 1.5rem; } }
