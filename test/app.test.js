@@ -474,6 +474,29 @@ test('ardoise : admins seulement, texte libre, réglée puis remise en cours', a
   for (const [m, p] of [['DELETE', ''], ['PATCH', ''], ['POST', '/settle']]) assert.equal((await admin(m, `/api/debts/${id}${p}`, { who: 'x', owed: 'y' })).status, 404);
 });
 
+test('notes : admins et Sinners seulement, notes de départ lues une fois, pas d’écrasement', async (t) => {
+  const notesSeed = Buffer.from(JSON.stringify([{ title: 'Exemple', body: 'Objet :\nPM : 1$' }])).toString('base64');
+  const { admin, login, dir } = await boot(t, {}, { notesSeed });
+  const get = async () => (await admin('GET', '/api/notes')).body;
+  const [n] = await get();
+  assert.deepEqual([n.title, n.body, n.updatedBy], ['Exemple', 'Objet :\nPM : 1$', null]);
+  const lea = await login('Lea');
+  for (const [m, p] of [['GET', ''], ['POST', ''], ['PATCH', `/${n.id}`], ['DELETE', `/${n.id}`]]) assert.equal((await lea(m, `/api/notes${p}`, { title: 'x', body: 'y', rev: 1 })).status, 403);
+  await admin('POST', '/api/users', { name: 'Sinners', role: 'admin', password: 'motdepasse' });
+  const us = await login('Sinners');
+  assert.equal((await us('PATCH', `/api/notes/${n.id}`, { title: 'Exemple', body: 'Objet :\r\nPM : 2$\n', rev: n.rev })).status, 200);
+  assert.equal((await admin('PATCH', `/api/notes/${n.id}`, { title: 'Exemple', body: 'vieux', rev: n.rev })).status, 409);
+  assert.deepEqual((await get()).map((x) => [x.body, x.updatedBy]), [['Objet :\nPM : 2$', 'Sinners']]);
+  const [log] = (await admin('GET', '/api/history?area=note')).body.rows;
+  assert.deepEqual([log.who, log.action, log.info], ['Sinners', 'edit', { removed: ['PM : 1$'], added: ['PM : 2$'] }]);
+  for (const b of [{ title: ' ', body: 'x' }, { title: 'x', body: ' \n ' }, { title: 'x', body: 'x'.repeat(4001) }, { title: 'x' }]) assert.equal((await admin('POST', '/api/notes', b)).status, 400);
+  assert.equal((await admin('DELETE', `/api/notes/${n.id}`)).status, 200);
+  // Supprimée, elle ne revient pas au redémarrage.
+  const again = await createApp({ dir, secure: false, notesSeed });
+  t.after(() => { again.close(); again.db.close(); });
+  assert.deepEqual(await get(), []);
+});
+
 test('un PM ne voit que les véhicules à trouver, jamais l’accueil des admins', async (t) => {
   const { app, admin, login, client, list } = await boot(t), lea = await login('Lea'), tom = await login('Tom');
   const [a, b, c] = (await admin('POST', '/api/vehicles', { items: [{ model: 'adder' }, { model: 'sultan' }, { model: 't20' }] })).body.ids;

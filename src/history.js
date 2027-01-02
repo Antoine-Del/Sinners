@@ -1,5 +1,5 @@
-// Historique du stock et des paiements : qui a changé quoi, et quand. Lecture réservée au super admin.
-const AREAS = ['stock', 'vehicle', 'debt'], PAGE = 50;
+// Historique du stock, des paiements et des notes : qui a changé quoi, et quand. Lecture réservée au super admin.
+const AREAS = ['stock', 'vehicle', 'debt', 'note'], PAGE = 50;
 
 export function history({ on, need, all, run }) {
   /**

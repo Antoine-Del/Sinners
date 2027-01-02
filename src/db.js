@@ -99,6 +99,14 @@ export function openDb(dir) {
       settled_at INTEGER,
       settled_by TEXT
     );
+    CREATE TABLE IF NOT EXISTS notes (
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      rev INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      updated_by TEXT
+    );
     CREATE TABLE IF NOT EXISTS history (
       id INTEGER PRIMARY KEY,
       at INTEGER NOT NULL,

@@ -20,6 +20,7 @@ Puis ouvrir http://localhost:3000. Node 22.13 ou plus récent. Tests : `npm test
 | `PORT` | 3000 par défaut. |
 | `STOCK_SEED` | Facultatif. Stock de départ en JSON encodé en base64, lu une seule fois. Forme : `{"items":[{"name","units":[…]}],"places":[{"name","cash","max","stock":{item:[…]},"reserve":{…}}]}`. |
 | `STOCK_ICONS` | Facultatif. Icônes de départ des items du stock, `{"nom":"icône"}` en JSON encodé en base64. Ne remplace jamais un choix fait dans Réglages. |
+| `NOTES_SEED` | Facultatif. Notes de départ, `[{"title","body"}]` en JSON encodé en base64, lues une seule fois. |
 | `MAIN_HOST` | Facultatif. Adresse principale du site, sans `https://`. La page ouverte depuis une autre adresse y est renvoyée. |
 | `INSECURE_COOKIE` | `1` seulement en local, sans HTTPS. |
 
@@ -55,4 +56,5 @@ Après une mise à jour du jeu : `node scripts/build-catalog.mjs`, puis valider 
 - Compteur des véhicules trouvés : admins seulement.
 - Stock (les admins voient et modifient les quantités, les PM n'y ont pas accès) : des appartements, avec leur argent et leur plafond, et des items, avec une seule quantité ou découpés en étapes. Nommer la première étape d'un item simple garde ses quantités. La réserve est comptée à part, hors total et hors valeur marchande. Une quantité ne passe jamais sous zéro. Pour l'argent, « Vide » met 0 et « Max » met le plafond de l'appartement. Items, étapes, prix de vente et appartements se gèrent dans Réglages, par le super admin seulement (vérifié par le serveur).
 - Ardoise (admins seulement, vérifié par le serveur) : ce qu'on doit à quelqu'un et ce qu'il nous doit, en texte libre (« 50.000$ », « 2 Uzi »). Une ardoise réglée passe dans « Réglées » et peut être remise en cours.
-- Historique (super admin seulement, vérifié par le serveur) : chaque changement du stock, des véhicules trouvés et payés, et des ardoises, avec le compte connecté, l'heure, l'ancienne et la nouvelle valeur. Écrit dans la même transaction que le changement. Commence à l'installation de cette version.
+- Notes (admins seulement, vérifié par le serveur) : des textes libres, par exemple les tarifs. « Crochet : » seul sur une ligne s'affiche en titre, « PM : 200$ » en ligne nom et valeur. Deux admins ne peuvent pas s'écraser une note sans le voir.
+- Historique (super admin seulement, vérifié par le serveur) : chaque changement du stock, des véhicules trouvés et payés, des ardoises et des notes, avec le compte connecté, l'heure, l'ancienne et la nouvelle valeur. Écrit dans la même transaction que le changement. Commence à l'installation de cette version.

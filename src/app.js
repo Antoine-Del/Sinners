@@ -9,6 +9,7 @@ import { model, search, matchList, pub, key } from './catalog.js';
 import { readCapture } from './ocr.js';
 import { stock } from './stock.js';
 import { debts } from './debts.js';
+import { notes } from './notes.js';
 import { history } from './history.js';
 import { lastMorning } from './daily.js';
 import { photoStore, PhotoError, MAX_BYTES, TYPES } from './photos.js';
@@ -39,7 +40,7 @@ const need = (ok, msg, code = 400) => { if (!ok) throw new Fail(code, msg); };
 // Le compte du groupe est partagé : son mot de passe ne se change que depuis Comptes, par le super admin s'il est admin.
 const ownPassword = (u) => need(!isHouse(u) || u.super, 'Le mot de passe du compte Sinners ne se change pas ici. Demande au super admin.', 403);
 
-export async function createApp({ dir, admin, stockSeed, stockIcons, secure = true, mainHost, photos: photoOpts = {} }) {
+export async function createApp({ dir, admin, stockSeed, stockIcons, notesSeed, secure = true, mainHost, photos: photoOpts = {} }) {
   const db = openDb(dir);
   const sess = sessions(db);
   const links = resetLinks(db);
@@ -394,6 +395,7 @@ export async function createApp({ dir, admin, stockSeed, stockIcons, secure = tr
   });
   const st = stock({ db, on, need, text, one, all, run, tx, log, logChanges });
   debts({ on, need, text, one, all, run, tx, log, logChanges });
+  notes({ on, need, text, one, all, run, tx, log }).seed(notesSeed);
   st.seed(stockSeed); st.seedIcons(stockIcons);
   on('GET', '/photos/([a-f0-9]{32}\\.[a-z]{3,4})', 'user', ({ params: [f], res, me }) => {
     need(me.role === 'admin' || one(`SELECT 1 FROM vehicles v WHERE (v.front = ? OR v.rear = ?) AND ${seen(me)}`, f, f), 'Photo introuvable.', 404);
