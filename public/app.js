@@ -1,6 +1,7 @@
 import * as fx from './fx.js';
 import { stockPages } from './stock.js';
 import { debtPages } from './debts.js';
+import { notePages } from './notes.js';
 import { historyPage } from './history.js';
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
@@ -159,7 +160,7 @@ async function checkBuild() {
 
 // ---------- structure ----------
 // Un PM n'a que la liste des véhicules. Le serveur refuse aussi les données de ces pages.
-const ADMIN_PAGES = ['', 'stock', 'ardoise', 'compteur', 'comptes', 'reglages', 'historique'];
+const ADMIN_PAGES = ['', 'stock', 'ardoise', 'notes', 'compteur', 'comptes', 'reglages', 'historique'];
 const money = (n) => `${n.toLocaleString('fr-FR')} $`;
 /** « 1 500 », « 1.500 $ » et « 1500 » donnent le même nombre. */
 function whole(text) {
@@ -180,8 +181,9 @@ const heading = (text, action) => h('div.title', h('h1', text), action);
 const plusButton = (label, onclick) => h('button.btn.main', { type: 'button', onclick }, icon('plus'), label);
 const { stockView, stockSettings } = stockPages({ h, icon, api, busy, button, plusButton, dialog, field, heading, toast, money, whole, removeButton, isBoss });
 const { debtsView } = debtPages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
+const { notesView } = notePages({ h, api, busy, button, plusButton, dialog, field, heading, toast, removeButton });
 const { historyView } = historyPage({ h, api, busy, button, heading, money });
-const allowed = (page) => (['reglages', 'historique'].includes(page) ? isBoss() : !ADMIN_PAGES.includes(page) || (isAdmin() && !(isGroup() && GEAR_PAGES.includes(page))));
+const allowed = (page) => (['reglages', 'historique'].includes(page) ? isBoss() : !ADMIN_PAGES.includes(page) || (isAdmin() && !(isGroup() && NOT_GROUP.includes(page))));
 /** Réservé aux admins, et le serveur ne donne la page et ses photos qu'à eux. S'ouvre en touchant le logo. */
 async function homeView(main) {
   let page;
@@ -190,9 +192,11 @@ async function homeView(main) {
   $toFind = h('a.btn.main', { href: '#vehicules' });
   countToFind(); page.homePage({ h, heading })(main, $toFind); refresh();
 }
-const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView], reglages: ['Réglages', settingsView], historique: ['Historique', historyView] };
+const pages = { '': ['Accueil', homeView], vehicules: ['Véhicules', listView, 'list'], stock: ['Stock', stockView, 'box'], ardoise: ['Ardoise', debtsView, 'book'], notes: ['Notes', notesView], compteur: ['Compteur', scoresView], comptes: ['Comptes', usersView], reglages: ['Réglages', settingsView], historique: ['Historique', historyView] };
 // Rangées sous la roue, pas dans la barre.
-const GEAR_PAGES = ['compteur', 'comptes', 'reglages', 'historique'];
+const GEAR_PAGES = ['notes', 'compteur', 'comptes', 'reglages', 'historique'];
+// Fermées au compte Sinners.
+const NOT_GROUP = ['compteur', 'comptes', 'reglages', 'historique'];
 function render() {
   clearTimeout(timer);
   const link = location.hash.match(/^#mdp=([\w-]+)$/);

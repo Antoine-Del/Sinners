@@ -1,6 +1,6 @@
 // Page « Historique » (super admin). Les outils communs viennent d'app.js.
 export function historyPage({ h, api, busy, button, heading, money }) {
-  const AREAS = [[null, 'Tout'], ['stock', 'Stock'], ['vehicle', 'Véhicules'], ['debt', 'Ardoise']];
+  const AREAS = [[null, 'Tout'], ['stock', 'Stock'], ['vehicle', 'Véhicules'], ['debt', 'Ardoise'], ['note', 'Notes']];
   const clock = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const day = (t) => new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const show = (v, cash) => (v === null ? 'rien' : typeof v !== 'number' ? v : cash ? money(v) : v.toLocaleString('fr-FR'));
@@ -14,6 +14,7 @@ export function historyPage({ h, api, busy, button, heading, money }) {
       validate: `Reçu, à payer${to}`, unvalidate: 'Réception annulée', pay: `Payé${to}`, unpay: `Paiement${to} annulé`,
       clear: `${info.names?.length} à trouver, supprimé${info.names?.length > 1 ? 's' : ''} à 6h : ${info.names?.join(', ')}`,
       settle: `Payé automatiquement${to}`, delete: `Supprimé de la liste${info.wasPaid ? ', déjà payé' : ''}` }[action];
+    if (area === 'note') return { add: 'Note ajoutée', edit: 'Note modifiée', delete: 'Note supprimée' }[action];
     return { 'delete-item': 'Item supprimé', 'delete-place': 'Appartement supprimé', add: 'Ardoise ajoutée', edit: 'Ardoise modifiée', settle: 'Ardoise réglée', unsettle: 'Ardoise remise en cours', delete: 'Ardoise supprimée' }[action];
   }
   function change(c) {
@@ -25,6 +26,7 @@ export function historyPage({ h, api, busy, button, heading, money }) {
     return h('li', h('div.top-line', h('h3', r.subject), h('time', { dateTime: new Date(r.at).toISOString() }, clock(r.at))),
       h('p.muted', r.who ? `Par ${r.who}` : 'Par le site'), text && h('p', text),
       r.info.changes?.length > 0 && h('ul', r.info.changes.map(change)),
+      [['Retiré', r.info.removed], ['Ajouté', r.info.added]].map(([label, list]) => list?.length > 0 && h('p', `${label} : ${list.join(' · ')}`)),
       debt.length > 0 && h('ul', debt.map(([label, v]) => h('li', h('span', label), h('span.vals', h('strong', v))))));
   }
 
